@@ -130,8 +130,9 @@ def last_saccade_features(ws: pd.DataFrame, we: pd.DataFrame, eye_cfg: dict) -> 
 
 
 def pupil_trend(we: pd.DataFrame, lo: float, missing: float = 0.0) -> dict:
-    """Mean, peak, and linear trend (slope, per second) of pupil diameter within
-    the window. build_eye_features only reports the pupil SD, not these.
+    """Peak and linear trend (slope, per second) of pupil diameter within the
+    window. The mean and SD come from build_eye_features (mean_pupil_diam,
+    std_pupil_diam), so they are not repeated here.
 
     Invalid samples are recorded as `missing` (cfg["eyetracker"]["missing"]), not
     NaN -- same replace-then-dropna build_eye_features uses, so the missing
@@ -144,8 +145,7 @@ def pupil_trend(we: pd.DataFrame, lo: float, missing: float = 0.0) -> dict:
     """
     pupil = we["avg_pupil_diam"].replace(missing, np.nan).dropna()
     if pupil.empty:
-        return {"mean_pupil_diameter": np.nan, "peak_pupil_diameter": np.nan, "pupil_slope_per_s": np.nan}
-    mean_pupil_diameter = pupil.mean()
+        return {"peak_pupil_diameter": np.nan, "pupil_slope_per_s": np.nan}
     peak_pupil_diameter = pupil.max()
     if len(pupil) > 1 and we.loc[pupil.index, "rel_ms"].nunique() > 1:
         t_s = (we.loc[pupil.index, "rel_ms"] - lo) / 1000.0
@@ -153,7 +153,6 @@ def pupil_trend(we: pd.DataFrame, lo: float, missing: float = 0.0) -> dict:
     else:
         pupil_slope_per_s = np.nan
     return {
-        "mean_pupil_diameter": mean_pupil_diameter,
         "peak_pupil_diameter": peak_pupil_diameter,
         "pupil_slope_per_s": pupil_slope_per_s,
     }

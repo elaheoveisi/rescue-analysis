@@ -86,9 +86,7 @@ def build_events_core(cfg: dict, windows: list, get_lo) -> pd.DataFrame:
 
             trial_key = (sid, trial)
             if trial_key not in timelines:
-                timelines[trial_key] = trial_event_timeline(
-                    store, gk, interval
-                )
+                timelines[trial_key] = trial_event_timeline(store, gk, interval)
             timeline = timelines[trial_key]
             events = timeline[
                 timeline["timestamp"].between(
@@ -213,7 +211,6 @@ def build_events(cfg: dict) -> pd.DataFrame:
 
 
 def dwell_fractions(wf: pd.DataFrame, group_names: list[str]) -> dict:
-
     grouped = wf[wf["obj_type"].isin(group_names)]
     total = grouped["duration_ms"].sum()
     if total <= 0 or grouped.empty:
@@ -396,6 +393,7 @@ def kinematics(
     eye_feats = build_eye_features(wf, ws, we, cfg["eyetracker"])
     n_fix, n_sacc = eye_feats["n_fixations"], eye_feats["n_saccades"]
     return {
+        "n_fixations": n_fix,
         "fixation_rate_hz": event_rate(n_fix, w),
         "mean_fixation_dur_ms": eye_feats["mean_fixation_dur_ms"],
         "max_fixation_dur_ms": eye_feats["max_fixation_dur_ms"],
@@ -410,6 +408,7 @@ def kinematics(
         "saccade_velocity_px_s": saccade_velocity(ws),
         "peak_saccade_velocity_px_s": saccade_peak_velocity(ws, we, cfg["eyetracker"]),
         "saccade_amp_sd_px": saccade_amplitude_sd(ws),
+        "mean_pupil_diameter": eye_feats["mean_pupil_diam"],
         "std_pupil_diam": eye_feats["std_pupil_diam"],
         "gaze_dispersion_px": gaze_dispersion(wf),
         "scanpath_length_rate_px_s": scanpath_length_rate(wf, w),

@@ -74,6 +74,7 @@ def window_features(
         "saccade_velocity_px_s": saccade_velocity(ws),
         "peak_saccade_velocity_px_s": saccade_peak_velocity(ws, we, cfg["eyetracker"]),
         "saccade_amp_sd_px": saccade_amplitude_sd(ws),
+        "mean_pupil_diameter": eye_feats["mean_pupil_diam"],
         "std_pupil_diam": eye_feats["std_pupil_diam"],
         "gaze_dispersion_px": gaze_dispersion(wf),
         "scanpath_length_rate_px_s": scanpath_length_rate(wf, w),

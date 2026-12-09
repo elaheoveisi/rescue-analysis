@@ -91,6 +91,41 @@ def run_eyetracking(eye_df: pd.DataFrame, cfg: dict) -> dict:
     }
 
 
+def valid_pupil_samples(eye_df: pd.DataFrame, eye_cfg: dict) -> pd.Series:
+    """Return the valid pupil-diameter samples from raw eye data.
+
+    Invalid samples are recorded as `eye_cfg["missing"]` (0.0), not NaN, so
+    they are removed here; otherwise they would be averaged in as real
+    (near-zero) pupil readings.
+
+    Args:
+        eye_df: Raw eye-tracker samples.
+        eye_cfg: The `eyetracker` config section (uses `pupil_col`, `missing`).
+
+    Returns:
+        Numeric pupil diameters (empty if the column is absent or no sample is valid).
+    """
+    pupil_col = eye_cfg.get("pupil_col")
+    if eye_df.empty or not pupil_col or pupil_col not in eye_df.columns:
+        return pd.Series(dtype=float)
+    pupil = pd.to_numeric(eye_df[pupil_col], errors="coerce")
+    return pupil.replace(eye_cfg.get("missing", 0.0), np.nan).dropna()
+
+
+def mean_pupil_diameter(pupil: pd.Series) -> float | None:
+    """Mean pupil diameter over valid samples.
+
+    Args:
+        pupil: Valid pupil samples, as returned by `valid_pupil_samples`.
+
+    Returns:
+        The mean diameter, or None when there is no valid sample.
+    """
+    if pupil.empty:
+        return None
+    return float(pupil.mean())
+
+
 def build_eye_features(
     fix_df: pd.DataFrame,
     sac_df: pd.DataFrame,
@@ -98,13 +133,9 @@ def build_eye_features(
     eye_cfg: dict,
 ) -> dict:
     """Build eye-tracking feature dict from fixations, saccades, and raw eye data."""
-    pupil_col = eye_cfg.get("pupil_col")
-    if not eye_df.empty and pupil_col and pupil_col in eye_df.columns:
-        pupil = pd.to_numeric(eye_df[pupil_col], errors="coerce")
-        pupil = pupil.replace(eye_cfg.get("missing", 0.0), pd.NA).dropna()
-        std_pupil = float(pupil.std()) if not pupil.empty else None
-    else:
-        std_pupil = None
+    pupil = valid_pupil_samples(eye_df, eye_cfg)
+    mean_pupil = mean_pupil_diameter(pupil)
+    std_pupil = float(pupil.std()) if not pupil.empty else None
 
     return {
         "n_fixations": len(fix_df),
@@ -127,5 +158,6 @@ def build_eye_features(
         "saccades_total_duration_ms": float(sac_df["duration_ms"].sum())
         if not sac_df.empty
         else None,
+        "mean_pupil_diam": mean_pupil,
         "std_pupil_diam": std_pupil,
     }
