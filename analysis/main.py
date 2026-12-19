@@ -2,16 +2,18 @@ from pathlib import Path
 
 import pandas as pd
 import yaml
+from classification.classifier import (
+    build_features_dataset as build_info_request_features,
+)
+from classification.classifier import run_models as run_info_request_models
+from classification.meanwin import run as run_info_request_meanwin
+from classification.pause import run as run_info_request_pause
+from classification.stepwin import run as run_info_request_stepwin
 from features.extract_features import extract_features
 from features.gaze_entropy import run_entropy_grouped
 from features.victim_aoi import run_object_aoi
 from features.vs_mot_kmeans import run_vs_mot_kmeans
 from model.glmm import run_all as run_glmmsecond
-from classification.classifier import build_features_dataset as build_info_request_features
-from classification.classifier import run_models as run_info_request_models
-from classification.meanwin import run as run_info_request_meanwin
-from classification.pause import run as run_info_request_pause
-from classification.stepwin import run as run_info_request_stepwin
 from model.power_analysis import run as run_power_analysis
 from prepare_data.data import split_all_data_by_trial
 from utils import skip_run
@@ -78,9 +80,7 @@ with skip_run("run", "info_request_stepwin") as check, check():
     # Pick any of: "all", "expert", "novice" -> leave-one-subject-out within that group
     # "expert_to_novice", "novice_to_expert" -> train on one group, test on the other
     # (reuses the "all" features files)
-    run_info_request_stepwin(
-        cfg, modes=["all"]
-    )
+    run_info_request_stepwin(cfg, modes=["all"])
 
 with skip_run("skip", "info_request_pause") as check, check():
     run_info_request_pause(cfg)
