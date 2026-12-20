@@ -16,6 +16,9 @@ RESULT_COLUMNS = [
     "p_value_fdr",
 ]
 
+# Fixed effects both mixed-model paths condition on, shared with multivariate_mixed.
+DESIGN_COLUMNS = ["participant", "condition", "expertise"]
+
 
 def run_glmm(df: pd.DataFrame, outcome: str) -> dict:
     """Fit a linear mixed-effects model with a participant random intercept."""
@@ -51,12 +54,19 @@ def run_glmm(df: pd.DataFrame, outcome: str) -> dict:
     }
 
 
-def prepare_condition_expertise_df(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
-    """Filter to configured subjects and code condition/expertise as
-    categoricals. Shared by glmm.run_all and multivariate_mixed.run_all --
-    keep both in sync by editing only here."""
-    condition_map = cfg.get("analysis", {}).get("condition_by_category", {})
+def prepare_model_frame(
+    df: pd.DataFrame | None, cfg: dict, outcomes: list[str]
+) -> pd.DataFrame:
+    """Filter to the configured subjects, code condition/expertise as
+    categoricals, and keep only the design and outcome columns.
 
+    The single preparation step behind glmm.run_all and multivariate_mixed.run_all,
+    which each used to repeat it. An empty frame means "skip this dataset".
+    """
+    if df is None or df.empty:
+        return pd.DataFrame()
+
+    condition_map = cfg.get("analysis", {}).get("condition_by_category", {})
     subjects = cfg.get("sub", [])
     if subjects:
         df = df[df["participant"].isin(subjects)]
@@ -67,7 +77,12 @@ def prepare_condition_expertise_df(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     df["condition"] = df["category"].map(condition_map).fillna("unknown")
     df["condition"] = pd.Categorical(df["condition"], categories=["no_llm", "llm"])
     df["expertise"] = pd.Categorical(df["expertise"], categories=["novice", "expert"])
-    return df
+
+    keep = [
+        *[c for c in (*DESIGN_COLUMNS, "category") if c in df.columns],
+        *[o for o in outcomes if o in df.columns],
+    ]
+    return df[keep].reset_index(drop=True)
 
 
 def run_all(cfg: dict, dataframes: dict) -> pd.DataFrame:
@@ -78,15 +93,9 @@ def run_all(cfg: dict, dataframes: dict) -> pd.DataFrame:
     rows = []
 
     for name, df in dataframes.items():
-        if df is None or df.empty:
+        prepared = prepare_model_frame(df, cfg, features)
+        if prepared.empty:
             continue
-
-        df = prepare_condition_expertise_df(df, cfg)
-        if df.empty:
-            continue
-
-        keep = [*["participant", "condition", "expertise"], *features]
-        prepared = df[keep].reset_index(drop=True)
 
         for col in count_features:
             if col in prepared.columns:

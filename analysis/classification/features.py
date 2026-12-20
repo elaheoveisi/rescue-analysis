@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from features.event_windows import load_run
-from features.eye_tracking_features import build_eye_features
+from features.eye_tracking_features import kinematics
 from features.game_steps import (
     EVENT_KEYS,
     action_timestamps,
@@ -18,18 +18,7 @@ from features.game_steps import (
 from features.gaze_entropy import build_transition_matrix, regroup_obj_type
 from features.gaze_entropy import gte as compute_gte
 from features.gaze_entropy import sge as compute_sge
-from features.gaze_window_stats import (
-    blink_rate,
-    event_rate,
-    fixation_dwell_fraction,
-    gaze_dispersion,
-    last_saccade_features,
-    pupil_trend,
-    saccade_amplitude_sd,
-    saccade_peak_velocity,
-    saccade_velocity,
-    scanpath_length_rate,
-)
+from features.gaze_window_stats import saccade_velocity
 
 
 def build_events_core(cfg: dict, windows: list, get_lo) -> pd.DataFrame:
@@ -394,36 +383,6 @@ def recent_dwell_fractions(
 # ---------------------------------------------------------------------------
 # 3. Per-window feature assembly
 # ---------------------------------------------------------------------------
-
-
-def kinematics(
-    cfg: dict, wf: pd.DataFrame, ws: pd.DataFrame, we: pd.DataFrame, lo: float, w: float
-) -> dict:
-    """AOI-free window features: fixation, saccade, pupil and gaze-spread kinematics."""
-    eye_feats = build_eye_features(wf, ws, we, cfg["eyetracker"])
-    n_fix, n_sacc = eye_feats["n_fixations"], eye_feats["n_saccades"]
-    return {
-        "fixation_rate_hz": event_rate(n_fix, w),
-        "mean_fixation_dur_ms": eye_feats["mean_fixation_dur_ms"],
-        "max_fixation_dur_ms": eye_feats["max_fixation_dur_ms"],
-        "fixation_dwell_fraction": fixation_dwell_fraction(
-            eye_feats["total_fixation_dur_ms"], n_fix, w
-        ),
-        "dwell_time_ms": eye_feats["total_fixation_dur_ms"],
-        "n_saccades": n_sacc,
-        "saccade_rate_hz": event_rate(n_sacc, w),
-        "mean_saccade_dur_ms": eye_feats["mean_saccade_dur_ms"],
-        "mean_saccade_amp_px": eye_feats["mean_saccade_amp_px"],
-        "saccade_velocity_px_s": saccade_velocity(ws),
-        "peak_saccade_velocity_px_s": saccade_peak_velocity(ws, we, cfg["eyetracker"]),
-        "saccade_amp_sd_px": saccade_amplitude_sd(ws),
-        "std_pupil_diam": eye_feats["std_pupil_diam"],
-        "gaze_dispersion_px": gaze_dispersion(wf),
-        "scanpath_length_rate_px_s": scanpath_length_rate(wf, w),
-        "blink_rate_hz": blink_rate(we, w),
-        **last_saccade_features(ws, we, cfg["eyetracker"]),
-        **pupil_trend(we, lo, missing=cfg["eyetracker"].get("missing", 0.0)),
-    }
 
 
 def window_features(

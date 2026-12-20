@@ -163,13 +163,7 @@ def score(y_true: list, y_pred: list, threshold: float) -> dict[str, float | Non
     contributes no value to the per-repeat mean/SD rather than a fake 0.0.
     """
     if len(set(y_true)) < 2:
-        return {
-            "auc": None,
-            "accuracy": None,
-            "precision": None,
-            "recall": None,
-            "f1": None,
-        }
+        return dict.fromkeys(METRICS)
     pred = (np.array(y_pred) >= threshold).astype(int)
     return {
         "auc": roc_auc_score(y_true, y_pred),
@@ -178,6 +172,17 @@ def score(y_true: list, y_pred: list, threshold: float) -> dict[str, float | Non
         "recall": recall_score(y_true, pred, zero_division=0),
         "f1": f1_score(y_true, pred, zero_division=0),
     }
+
+
+def _mean_sd(values: list) -> tuple:
+    """Mean and sample SD of a fold/subject's values: SD is 0.0 for one value and
+    both are None for none, which is how the result table marks a degenerate cell.
+    """
+    if not values:
+        return None, None
+    return float(np.mean(values)), (
+        float(np.std(values, ddof=1)) if len(values) > 1 else 0.0
+    )
 
 
 def run_classifiers(
@@ -288,10 +293,10 @@ def run_classifiers(
         for model_name, sc in scores.items():
             for metric in METRICS:
                 vals = [d[metric] for d in sc if d[metric] is not None]
-                row[f"{metric}_{model_name}_mean"] = np.mean(vals) if vals else None
-                row[f"{metric}_{model_name}_sd"] = (
-                    np.std(vals, ddof=1) if len(vals) > 1 else (0.0 if vals else None)
-                )
+                (
+                    row[f"{metric}_{model_name}_mean"],
+                    row[f"{metric}_{model_name}_sd"],
+                ) = _mean_sd(vals)
 
             # Per-subject: average each held-out subject's score over repeats, then
             # mean +/- SD across subjects (each subject weighted equally).
@@ -303,14 +308,10 @@ def run_classifiers(
                     vals = [d[metric] for d in s_list if d[metric] is not None]
                     if vals:
                         subj_means.append(np.mean(vals))
-                row[f"{metric}_{model_name}_subj_mean"] = (
-                    np.mean(subj_means) if subj_means else None
-                )
-                row[f"{metric}_{model_name}_subj_sd"] = (
-                    np.std(subj_means, ddof=1)
-                    if len(subj_means) > 1
-                    else (0.0 if subj_means else None)
-                )
+                (
+                    row[f"{metric}_{model_name}_subj_mean"],
+                    row[f"{metric}_{model_name}_subj_sd"],
+                ) = _mean_sd(subj_means)
         results.append(row)
         rf_accuracy = row["accuracy_rf_mean"]
         rf_str = f"{rf_accuracy:.3f}" if rf_accuracy is not None else "n/a"
