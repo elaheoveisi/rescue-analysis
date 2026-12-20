@@ -352,65 +352,39 @@ def run_classifiers(
 
 
 def build_features_dataset(cfg: dict, general: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Build events + eye features and save them to CSV. general=True: AOI-free features only
-    (general_gaze_* files). Rerun only when the raw data, AOI labels or feature code change."""
+    """Build the events + eye-feature tables and return them; the caller writes the CSVs.
+    general=True: AOI-free features only (the general_gaze_* tables). Rerun only when
+    the raw data, AOI labels or feature code change."""
     events_df = build_events(cfg)
     features_df = events_df.merge(
         build_features(cfg, events_df, aoi=not general), on=EVENT_KEYS, how="left"
     )
-    for name, df in (("events", events_df), ("features", features_df)):
-        if general:
-            key, default = f"general_{name}_file", f"general_gaze_{name}.csv"
-        else:
-            key, default = f"{name}_file", f"info_request_{name}.csv"
-        out = Path(cfg["paths"]["processed"]) / cfg["info_request"].get(key, default)
-        df.to_csv(out, index=False)
-        print(f"Saved {len(df)} rows -> {out}")
     return events_df, features_df
 
 
 def run_models(
     cfg: dict, features_df: pd.DataFrame | None = None
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Random Forest classification, SHAP values, and confusion matrices.
-    Reads the saved features CSV if features_df isn't passed in-memory --
-    lets this run on its own (e.g. to try a different feature list) without
-    recomputing eye features via build_features_dataset() first."""
-    processed = Path(cfg["paths"]["processed"])
-    hva_cfg = cfg["info_request"]
-
+    """Random Forest classification, SHAP values, and confusion matrices; the caller
+    writes the CSVs. Reads the saved features CSV if features_df isn't passed
+    in-memory -- lets this run on its own (e.g. to try a different feature list)
+    without recomputing eye features via build_features_dataset() first."""
     if features_df is None:
-        features_out = processed / hva_cfg.get(
-            "features_file", "info_request_features.csv"
+        features_out = (
+            Path(cfg["paths"]["processed"])
+            / cfg["info_request"].get("features_file", "info_request_features.csv")
         )
         features_df = pd.read_csv(features_out)
 
-    results, shap_df, cm = run_classifiers(cfg, features_df)
-    results_out = processed / hva_cfg.get(
-        "results_file", "info_request_classifier_results.csv"
-    )
-    results.to_csv(results_out, index=False)
-    print(f"Saved -> {results_out}")
-
-    cm_out = processed / hva_cfg.get(
-        "confusion_matrix_file", "info_request_confusion_matrix.csv"
-    )
-    cm.to_csv(cm_out, index=False)
-    print(f"Saved -> {cm_out}")
-
-    shap_out = processed / hva_cfg.get("shap_file", "info_request_shap_values.csv")
-    shap_df.to_csv(shap_out, index=False)
-    print(f"Saved -> {shap_out}")
-
-    return results, shap_df, cm
+    return run_classifiers(cfg, features_df)
 
 
 def run(
     cfg: dict,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Full pipeline: build_features_dataset() + run_models(), in one call --
-    kept for backward compatibility. Prefer calling the two separately (e.g.
-    from main.py) when you only need to rerun one half."""
+    """Full pipeline in one call: build_features_dataset() + run_models(), returning
+    all five tables without writing any of them -- main.py does the writing. Prefer
+    calling the two separately when you only need to rerun one half."""
     events_df, features_df = build_features_dataset(cfg)
     results, shap_df, cm = run_models(cfg, features_df)
     return events_df, features_df, results, shap_df, cm

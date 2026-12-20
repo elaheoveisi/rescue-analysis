@@ -61,7 +61,9 @@ def build_features_dataset(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     This is the event_windows-based sibling of
     classification.classifier.build_features_dataset(cfg, general=True), which
     routes through classification/features.py and additionally computes the
-    AOI-grouped SGE/GTE columns. Nothing in main.py calls this one yet.
+    AOI-grouped SGE/GTE columns. Nothing imports this module: main.py's
+    general_gaze_features block runs that other one, which writes the same two
+    files.
     """
     processed = Path(cfg["paths"]["processed"])
     req_cfg = cfg["info_request"]

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-from pathlib import Path
 
 import pandas as pd
 from classification.features import build_events, build_features
@@ -23,15 +22,15 @@ def meanwin_tag(hva_cfg: dict) -> str:
     return f"meanwin_k{min(ks)}-{max(ks)}"
 
 
-def run_one_interval(cfg: dict, interval: int) -> pd.DataFrame:
+def run_one_interval(cfg: dict, interval: int) -> tuple[str, dict[str, pd.DataFrame]]:
     """Time-window pipeline (windows = k * mean step duration), auto help every
-    `interval` actions."""
+    `interval` actions. Returns the output (suffix, tables) pair the caller writes."""
     cfg = copy.deepcopy(cfg)
     ks, windows = meanwin_windows(cfg["info_request"])
     cfg["info_request"].update(auto_interval_steps=interval, windows_s=windows)
     suffix = f"{meanwin_tag(cfg['info_request'])}_auto{interval}"
     features_df = build_interval(cfg, suffix, build_events, build_features)
-    return classify_interval(
+    return suffix, classify_interval(
         cfg,
         interval,
         suffix,
@@ -41,19 +40,21 @@ def run_one_interval(cfg: dict, interval: int) -> pd.DataFrame:
     )
 
 
-def run(cfg: dict):
+def run(cfg: dict) -> list[tuple[str, dict[str, pd.DataFrame]]]:
     """Time-window counterpart of stepwin.run: same classifiers, but windows are
     k * meanwin_step_s seconds, so they line up with the step windows by duration
-    rather than by action count. Runs once per stepwin_auto_intervals value."""
+    rather than by action count. Runs once per stepwin_auto_intervals value and
+    returns the (suffix, tables) pairs the caller writes."""
     hva_cfg = cfg["info_request"]
     intervals = hva_cfg.get("stepwin_auto_intervals", [hva_cfg["auto_interval_steps"]])
+    parts = [run_one_interval(cfg, iv) for iv in intervals]
     all_results = pd.concat(
-        [run_one_interval(cfg, iv) for iv in intervals], ignore_index=True
+        [tables["classifier_results"] for _, tables in parts], ignore_index=True
     )
-
-    processed = Path(cfg["paths"]["processed"])
-    tag = meanwin_tag(hva_cfg)
-    all_results.to_csv(
-        processed / f"info_request_classifier_results_{tag}_all_intervals.csv",
-        index=False,
+    parts.append(
+        (
+            f"{meanwin_tag(hva_cfg)}_all_intervals",
+            {"classifier_results": all_results},
+        )
     )
+    return parts

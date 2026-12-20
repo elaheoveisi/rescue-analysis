@@ -194,12 +194,12 @@ def _type_features(labeled: pd.DataFrame, total_dur: float, t: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def run_object_aoi(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+def run_object_aoi(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Run dynamic object AOI analysis for all subjects / trials / runs.
 
-    Writes:
-      {processed}/object_aoi_features.csv
-      {processed}/object_aoi_transitions.csv
+    Returns the (features, transitions, fixations) tables; the caller writes them
+    to {processed}/object_aoi_features.csv, object_aoi_transitions.csv and
+    object_aoi_fixations.csv.
     """
     h5_path = ROOT / cfg["paths"]["processed"] / "data.h5"
     # Derive AOI roles from the config `type` field (dynamic = game viewport,
@@ -350,18 +350,7 @@ def run_object_aoi(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
                     }
                 )
 
-    processed = ROOT / cfg["paths"]["processed"]
-
     feat_df = pd.DataFrame(feat_rows)
-    feat_df.to_csv(processed / "object_aoi_features.csv", index=False)
-    print(f"Saved {len(feat_df)} rows -> object_aoi_features.csv")
-
     trans_df = pd.DataFrame(trans_rows)
-    trans_df.to_csv(processed / "object_aoi_transitions.csv", index=False)
-    print(f"Saved {len(trans_df)} rows -> object_aoi_transitions.csv")
-
     fix_df = pd.concat(fix_rows, ignore_index=True) if fix_rows else pd.DataFrame()
-    fix_df.to_csv(processed / "object_aoi_fixations.csv", index=False)
-    print(f"Saved {len(fix_df)} rows -> object_aoi_fixations.csv")
-
-    return feat_df, trans_df
+    return feat_df, trans_df, fix_df

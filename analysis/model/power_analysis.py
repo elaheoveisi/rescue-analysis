@@ -13,10 +13,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 from statsmodels.stats.power import TTestPower
 
-ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from features.victim_aoi import run_object_aoi
 
@@ -33,7 +31,7 @@ def load_participants(cfg: dict) -> tuple[list[str], dict[str, str]]:
 
 def build_entropy_dataset(cfg: dict) -> pd.DataFrame:
     """SGE/GTE per participant x trial x run, from all of victim_aoi's runs."""
-    feat_df, _ = run_object_aoi(cfg)
+    feat_df, _, _ = run_object_aoi(cfg)
     _, expertise_map = load_participants(cfg)
     condition_map = cfg.get("analysis", {}).get("condition_by_category", {})
 
@@ -85,30 +83,18 @@ def paired_power_summary(
 def run(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Build the per-participant SGE/GTE table and the paired power summary.
 
-    Writes entropy_features_by_condition.csv and power_analysis_summary.csv into
-    cfg["paths"]["processed"], and returns both tables.
+    Returns both tables; the caller writes them to
+    cfg["paths"]["processed"]/entropy_features_by_condition.csv and
+    power_analysis_summary.csv.
     """
-    processed = ROOT / cfg["paths"]["processed"]
     subjects, _ = load_participants(cfg)
     print(f"Participants from config: {len(subjects)}")
 
     entropy_df = build_entropy_dataset(cfg)
-    entropy_out = processed / "entropy_features_by_condition.csv"
-    entropy_df.to_csv(entropy_out, index=False)
-    print(f"\nSaved {len(entropy_df)} rows -> {entropy_out}")
     print(entropy_df.round(3).to_string(index=False))
 
     power_df = paired_power_summary(entropy_df)
-    power_out = processed / "power_analysis_summary.csv"
-    power_df.to_csv(power_out, index=False)
-    print(f"\nSaved -> {power_out}")
     print("\n=== Paired power summary (alpha=0.05, two-sided) ===")
     print(power_df.round(3).to_string(index=False))
 
     return entropy_df, power_df
-
-
-if __name__ == "__main__":
-    with open(ROOT / "configs" / "analysis.yml") as f:
-        cfg = yaml.safe_load(f)
-    run(cfg)

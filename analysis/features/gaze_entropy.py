@@ -108,8 +108,4 @@ def run_entropy_grouped(cfg: dict) -> pd.DataFrame:
             "gte": gte(gte_matrix),
         })
 
-    ent_df = pd.DataFrame(rows)
-    out = processed / "entropy_features_grouped.csv"
-    ent_df.to_csv(out, index=False)
-    print(f"Saved {len(ent_df)} rows -> {out}")
-    return ent_df
+    return pd.DataFrame(rows)

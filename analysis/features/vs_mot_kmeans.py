@@ -59,13 +59,13 @@ def load_subject_scores(raw_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 def run_vs_mot_kmeans(
     raw_dir: Path,
-    output_dir: Path,
     exclude: list[str] | None = None,
     extra: list[dict] | None = None,
 ) -> dict[str, pd.DataFrame]:
     """exclude: subject IDs to drop (e.g. "P012").
     extra: already-scored participants (leaderboard), each with subject_id,
-    vs_score, vs_rt_correct (s) and mot_score."""
+    vs_score, vs_rt_correct (s) and mot_score. Returns the three tables; the
+    caller writes them."""
     combined, skipped = load_subject_scores(raw_dir)
 
     drop = {f"sub-{s}" for s in exclude or []}
@@ -90,14 +90,5 @@ def run_vs_mot_kmeans(
         .sort_values("predicted_expertise")
         .reset_index(drop=True)
     )
-
-    output_dir.mkdir(parents=True, exist_ok=True)
-    subject_path = output_dir / "vs_mot_subject_clusters.csv"
-    summary_path = output_dir / "vs_mot_cluster_summary.csv"
-    skipped_path = output_dir / "vs_mot_skipped_subjects.csv"
-
-    combined.to_csv(subject_path, index=False)
-    summary.to_csv(summary_path, index=False)
-    skipped.to_csv(skipped_path, index=False)
 
     return {"subject_clusters": combined, "summary": summary, "skipped": skipped}
