@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ from features.gaze_window_stats import (
     blink_rate,
     event_rate,
     fixation_dwell_fraction,
+    gaze_dispersion,
     last_saccade_features,
     pupil_trend,
     saccade_amplitude_sd,
@@ -141,8 +143,10 @@ def build_events_core(cfg: dict, windows: list, get_lo) -> pd.DataFrame:
 
 
 def build_pause_events(cfg: dict) -> pd.DataFrame:
-    """One row per pause (gap between consecutive actions) of at least tau, for each tau in pause_taus.
-    The window is the first tau seconds of the pause. Request = the pause ends in an Alt press, non-request = it ends in the next action."""
+    """One row per pause (gap between consecutive actions) of at least tau, for
+    each tau in pause_taus. The window is the first tau seconds of the pause.
+    Request = the pause ends in an Alt press, non-request = it ends in the next
+    action."""
     hva_cfg, rows = cfg["info_request"], []
     with pd.HDFStore(
         str(Path(cfg["paths"]["processed"]) / "data.h5"), mode="r"
@@ -165,7 +169,7 @@ def build_pause_events(cfg: dict) -> pd.DataFrame:
             after = np.full(
                 len(a), np.nan
             )  # seconds from the last action to the first Alt press in its pause
-            for p, i in zip(press, np.searchsorted(a, press, side="right") - 1):
+            for p, i in zip(press, np.searchsorted(a, press, side="right") - 1, strict=True):
                 if i >= 0 and np.isnan(after[i]):
                     after[i] = p - a[i]
             gap = np.append(a[1:], np.inf) - a
@@ -194,6 +198,12 @@ def build_pause_events(cfg: dict) -> pd.DataFrame:
 
 
 def build_events(cfg: dict) -> pd.DataFrame:
+    """One row per help event x time window for the info-request classifiers.
+
+    The window is the last `windows_s` seconds before the event, shifted earlier
+    by lead_s for Alt presses only (so the press moment itself is never used).
+    Window validity is checked later, in build_features.
+    """
     windows = cfg["info_request"]["windows_s"]
     lead_ms = (
         cfg["info_request"].get("lead_s", 0) * 1000.0
@@ -213,7 +223,12 @@ def build_events(cfg: dict) -> pd.DataFrame:
 
 
 def dwell_fractions(wf: pd.DataFrame, group_names: list[str]) -> dict:
+    """Share of the looked-at time spent on each entropy_groups category.
 
+    Renormalized over the listed groups only, so the fractions always sum to 1
+    and gaze outside them is not counted. pct_duration_by_group is the variant
+    that divides by the full window length instead.
+    """
     grouped = wf[wf["obj_type"].isin(group_names)]
     total = grouped["duration_ms"].sum()
     if total <= 0 or grouped.empty:
@@ -297,20 +312,12 @@ def saccade_stats_by_group(
     return stats
 
 
-def gaze_dispersion(wf: pd.DataFrame) -> float:
-    """Log of the mean x/y SD of fixation positions (https://www.jneurosci.org/content/jneuro/43/32/5856.full.pdf)."""
-    if len(wf) < 2:
-        return np.nan
-    avg_sd = (wf["x"].std(ddof=0) + wf["y"].std(ddof=0)) / 2.0
-    return float(np.log(avg_sd)) if avg_sd > 0 else np.nan
-
-
 def aoi_transition_rate(wf: pd.DataFrame, w: int) -> float:
     """How often consecutive fixations land on a different obj_type, per second."""
     if len(wf) < 2:
         return np.nan
     seq = wf["obj_type"].tolist()
-    n_trans = sum(1 for a, b in zip(seq[:-1], seq[1:]) if a != b)
+    n_trans = sum(1 for a, b in itertools.pairwise(seq) if a != b)
     return n_trans / w
 
 
@@ -363,7 +370,7 @@ def revisit_count(wf: pd.DataFrame) -> float:
     if wf.empty:
         return np.nan
     seq = wf["obj_type"].tolist()
-    collapsed = [seq[0]] + [t for prev, t in zip(seq[:-1], seq[1:]) if t != prev]
+    collapsed = [seq[0]] + [t for prev, t in itertools.pairwise(seq) if t != prev]
     counts = pd.Series(collapsed).value_counts()
     return float((counts - 1).clip(lower=0).sum())
 
@@ -550,9 +557,19 @@ def build_features_core(
 def build_features(
     cfg: dict, events_df: pd.DataFrame, aoi: bool = True
 ) -> pd.DataFrame:
+    """Per-event gaze features for every row of events_df.
+
+    Args:
+        events_df: Rows from build_events / build_pause_events.
+        aoi: When True, fixations come from the AOI-labeled
+            object_aoi_fixations.csv and AOI features are computed; when False,
+            each run's own fixation CSV is used and only eye-movement kinematics
+            are returned.
+    """
     lead_ms = cfg["info_request"].get("lead_s", 0) * 1000.0
 
     def compute_window(step_ts, eye_min, step, w, ts, label=None):
+        """(lo, event_ms, w) in ms since eye start; Alt windows end lead_s early."""
         end_ms = (ts - eye_min) * 1000.0 - (lead_ms if label == 1 else 0.0)
         return end_ms - w * 1000.0, end_ms, w
 

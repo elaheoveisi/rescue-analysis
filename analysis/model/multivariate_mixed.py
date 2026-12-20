@@ -75,7 +75,7 @@ def fit_multivariate_mixed_model(
     y = clean[available].astype(float).to_numpy()
     _, n_outcomes = y.shape
 
-    with pm.Model() as model:
+    with pm.Model():
         alpha = pm.Normal("alpha", mu=0, sigma=2, shape=n_outcomes)
         beta_condition = pm.Normal("beta_condition", mu=0, sigma=2, shape=n_outcomes)
         beta_expertise = pm.Normal("beta_expertise", mu=0, sigma=2, shape=n_outcomes)

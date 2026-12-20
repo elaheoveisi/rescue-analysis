@@ -7,6 +7,18 @@ from sklearn.cluster import KMeans
 
 
 def load_subject_scores(raw_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Read each lab subject's visual-search and multi-object-tracking CSVs.
+
+    Args:
+        raw_dir: data/raw, expected to hold sub-*/(ses-*/)vs_mot and vs-mot
+            folders written by the battery scripts.
+
+    Returns:
+        (scores, skipped). scores has one row per subject with vs_score
+        (accuracy minus timeout rate), vs_rt_correct (mean RT over correct
+        trials) and mot_score. skipped lists subjects dropped for a missing MOT
+        file, with the reason.
+    """
     rows, skipped = [], []
 
     for vs_path in sorted(

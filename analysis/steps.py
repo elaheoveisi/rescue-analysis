@@ -43,7 +43,10 @@ counts = pd.DataFrame(rows)
 total = counts[["automatic", "manual", "total"]].sum()
 counts = pd.concat([counts, pd.DataFrame([{"subject": "Total", **total}])], ignore_index=True)
 
-print(f"\nAI help per participant (trials: {', '.join(llm_trials)}; auto interval = {interval} actions)")
+print(
+    f"\nAI help per participant (trials: {', '.join(llm_trials)}; "
+    f"auto interval = {interval} actions)"
+)
 print(counts.to_string(index=False))
 for sid, reason in failed:
     print(f"Skipped {sid}: {reason}")

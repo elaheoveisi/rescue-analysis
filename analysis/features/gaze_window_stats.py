@@ -1,17 +1,30 @@
 """Per-window gaze/saccade/pupil statistics shared by classification/features.py
-and the general gaze features (build_features_dataset(general=True)). Extracted here because both had grown
-identical copies of these functions -- keep the single implementation here
-rather than re-duplicating a fix or a docstring in only one file next time.
-
-Note: gaze_dispersion is deliberately NOT here -- the two modules compute
-genuinely different statistics under that name (Euclidean spread vs. a
-log-transformed average SD), so each keeps its own version.
+and the general gaze features (build_features_dataset(general=True)). Extracted
+here because both had grown identical copies of these functions -- keep the
+single implementation here rather than re-duplicating a fix or a docstring in
+only one file next time.
 """
 
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+
+
+def gaze_dispersion(wf: pd.DataFrame) -> float:
+    """Spatial gaze dispersion: the general tendency for the eyes to move around.
+
+    The SD in gaze across time points, averaged across x and y coordinates and
+    log-transformed, so smaller values mean less dispersion. classification/
+    features.py and general_gaze_features.py grew separate copies of this under
+    the same name; they computed the identical statistic, so they share this one.
+
+    https://www.jneurosci.org/content/jneuro/43/32/5856.full.pdf
+    """
+    if len(wf) < 2:
+        return np.nan
+    avg_sd = (wf["x"].std(ddof=0) + wf["y"].std(ddof=0)) / 2.0
+    return float(np.log(avg_sd)) if avg_sd > 0 else np.nan
 
 
 def event_rate(count: int, w: int) -> float:
@@ -114,7 +127,7 @@ def last_saccade_features(ws: pd.DataFrame, we: pd.DataFrame, eye_cfg: dict) -> 
         "last_saccade_velocity_px_s", "last_saccade_peak_velocity_px_s",
     ]
     if ws.empty:
-        return {k: np.nan for k in keys}
+        return dict.fromkeys(keys, np.nan)
     last = ws.sort_values("start_ms").iloc[-1]
     amplitude = float(last["amplitude"])
     duration_ms = float(last["duration_ms"])
@@ -144,7 +157,11 @@ def pupil_trend(we: pd.DataFrame, lo: float, missing: float = 0.0) -> dict:
     """
     pupil = we["avg_pupil_diam"].replace(missing, np.nan).dropna()
     if pupil.empty:
-        return {"mean_pupil_diameter": np.nan, "peak_pupil_diameter": np.nan, "pupil_slope_per_s": np.nan}
+        return {
+            "mean_pupil_diameter": np.nan,
+            "peak_pupil_diameter": np.nan,
+            "pupil_slope_per_s": np.nan,
+        }
     mean_pupil_diameter = pupil.mean()
     peak_pupil_diameter = pupil.max()
     if len(pupil) > 1 and we.loc[pupil.index, "rel_ms"].nunique() > 1:
@@ -167,6 +184,7 @@ def blink_rate(we: pd.DataFrame, w: int) -> float:
     if we.empty:
         return np.nan
     valid = (we["eye_validities"] == 3).to_numpy()
-    prev_valid = np.concatenate(([valid[0]], valid[:-1]))  # first sample has no observed predecessor
+    # first sample has no observed predecessor
+    prev_valid = np.concatenate(([valid[0]], valid[:-1]))
     n_onsets = int((prev_valid & ~valid).sum())
     return n_onsets / w

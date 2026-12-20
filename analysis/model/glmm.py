@@ -3,6 +3,19 @@ import pandas as pd
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 
+# Columns of the result frame, including the one FDR correction adds. A fixed
+# list keeps an all-skipped run from returning a headerless frame.
+RESULT_COLUMNS = [
+    "dataset",
+    "outcome",
+    "model_type",
+    "term",
+    "coef",
+    "se",
+    "p_value",
+    "p_value_fdr",
+]
+
 
 def run_glmm(df: pd.DataFrame, outcome: str) -> dict:
     """Fit a linear mixed-effects model with a participant random intercept."""
@@ -58,7 +71,8 @@ def prepare_condition_expertise_df(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 
 
 def run_all(cfg: dict, dataframes: dict) -> pd.DataFrame:
-    """Run one mixed model per feature across all runs (participant random intercept handles repeated measures)."""
+    """Run one mixed model per feature across all runs (participant random
+    intercept handles repeated measures)."""
     count_features = cfg["glmm2"]["count"]
     features = cfg["glmm2"]["continuous"] + count_features
     rows = []
@@ -71,7 +85,7 @@ def run_all(cfg: dict, dataframes: dict) -> pd.DataFrame:
         if df.empty:
             continue
 
-        keep = ["participant", "condition", "expertise"] + features
+        keep = [*["participant", "condition", "expertise"], *features]
         prepared = df[keep].reset_index(drop=True)
 
         for col in count_features:
@@ -90,7 +104,7 @@ def run_all(cfg: dict, dataframes: dict) -> pd.DataFrame:
                 for term in result["terms"]
             )
 
-    results = pd.DataFrame(rows)
+    results = pd.DataFrame(rows, columns=RESULT_COLUMNS)
     if not results.empty:
         valid = results["p_value"].notna()
         _, fdr, _, _ = multipletests(results.loc[valid, "p_value"], method="fdr_bh")

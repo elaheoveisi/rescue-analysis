@@ -25,7 +25,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _build_tile_labeler(tile_aois: list[dict]):
+    """Build a (tile_id, grid_x, grid_y) -> AOI name function from tile_aois.
 
+    Exact tile_id entries are matched before tile_id_min/max ranges; a tile
+    matching nothing is labeled "empty". Positional AOIs carry their grid
+    coordinates in the label (victim_3_5) so instances stay separately trackable.
+    """
     exact: dict[int, tuple[str, bool]] = {}
     ranges: list[tuple[int, int, str, bool]] = []
     for a in tile_aois:
@@ -160,6 +165,7 @@ def label_fixations_dynamic(
 
 
 def _fixation_stats(on: pd.DataFrame, total_dur: float, prefix: str) -> dict:
+    """Fixation count, dwell time (ms) and dwell share of the whole run for one AOI."""
     dur = float(on["duration_ms"].sum()) if not on.empty else 0.0
     return {
         f"n_fixations_{prefix}": len(on),
@@ -169,10 +175,13 @@ def _fixation_stats(on: pd.DataFrame, total_dur: float, prefix: str) -> dict:
 
 
 def _panel_features(labeled: pd.DataFrame, total_dur: float, panel_name: str) -> dict:
+    """Fixation stats for one static screen panel AOI (matched on exact aoi name)."""
     return _fixation_stats(labeled[labeled["aoi"] == panel_name], total_dur, panel_name)
 
 
 def _type_features(labeled: pd.DataFrame, total_dur: float, t: str) -> dict:
+    """Fixation stats for one object type, plus how many distinct instances of it
+    (distinct positional AOI labels, e.g. victim_3_5) were ever fixated."""
     on = labeled[labeled["aoi"].str.startswith(t + "_")]
     return {
         **_fixation_stats(on, total_dur, f"on_{t}"),
@@ -280,8 +289,18 @@ def run_object_aoi(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
                 feat_rows.append({
                     **meta,
                     "n_fixations_total": len(fix_df),
-                    **{k: v for t in obj_types for k, v in _type_features(labeled, total_dur, t).items()},
-                    **{k: v for p in panel_aois for k, v in _panel_features(labeled, total_dur, p["name"]).items()},
+                    **{
+                        k: v
+                        for t in obj_types
+                        for k, v in _type_features(labeled, total_dur, t).items()
+                    },
+                    **{
+                        k: v
+                        for p in panel_aois
+                        for k, v in _panel_features(
+                            labeled, total_dur, p["name"]
+                        ).items()
+                    },
                     "sge": sge(entropy_labeled),
                     "gte": gte(gte_matrix),
                 })

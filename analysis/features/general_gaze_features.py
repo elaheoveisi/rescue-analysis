@@ -3,13 +3,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from features.eye_tracking_features import build_eye_features
 from features.gaze_window_stats import (
-    blink_rate, event_rate, fixation_dwell_fraction, last_saccade_features,
-    pupil_trend, saccade_amplitude_sd, saccade_peak_velocity, saccade_velocity,
+    blink_rate,
+    event_rate,
+    fixation_dwell_fraction,
+    gaze_dispersion,
+    last_saccade_features,
+    pupil_trend,
+    saccade_amplitude_sd,
+    saccade_peak_velocity,
+    saccade_velocity,
     scanpath_length_rate,
 )
 from features.game_steps import EVENT_KEYS
@@ -18,12 +24,13 @@ from features.event_windows import event_windows, key_row, llm_runs, run_events,
 
 def build_events(cfg: dict) -> pd.DataFrame:
     """One row per help event x time window. Window validity is checked later, in build_features."""
-    hva_cfg = cfg["help_vs_auto"]
-    windows = hva_cfg["windows_s"]
-    interval = hva_cfg["auto_interval_steps"]
+    req_cfg = cfg["info_request"]
+    windows = req_cfg["windows_s"]
+    interval = req_cfg["auto_interval_steps"]
 
     rows, timelines = [], {}
-    with pd.HDFStore(str(Path(cfg["paths"]["processed"]) / "data.h5"), mode="r") as store:
+    h5_path = Path(cfg["paths"]["processed"]) / "data.h5"
+    with pd.HDFStore(str(h5_path), mode="r") as store:
         for sid, trial, run, gk in llm_runs(store, cfg):
             game = store[gk]
             for _, ev in run_events(store, gk, game, interval, timelines).iterrows():
@@ -37,27 +44,22 @@ def build_events(cfg: dict) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# 2. Feature building blocks (AOI-free only -- raw kinematics)
-# ---------------------------------------------------------------------------
-
-def gaze_dispersion(wf: pd.DataFrame) -> float:
-    """Spatial gaze dispersion is a measure of the general tendency for the eyes to move around. 
-    It was calculated as the SD in gaze across time points, averaged across x and y coordinates, and transformed to logarithmic values. Smaller values indicate less gaze dispersion.
-    https://www.jneurosci.org/content/jneuro/43/32/5856.full.pdf"""
-    if len(wf) < 2:
-        return np.nan
-    avg_sd = (wf["x"].std(ddof=0) + wf["y"].std(ddof=0)) / 2.0
-    return float(np.log(avg_sd)) if avg_sd > 0 else np.nan
-
-
-# ---------------------------------------------------------------------------
-# 3. Per-window feature assembly
+# Per-window feature assembly (AOI-free only -- raw kinematics)
 # ---------------------------------------------------------------------------
 
 def window_features(
-    cfg: dict, wf: pd.DataFrame, ws: pd.DataFrame, we: pd.DataFrame, lo: float, w: int,
+    cfg: dict,
+    wf: pd.DataFrame,
+    ws: pd.DataFrame,
+    we: pd.DataFrame,
+    lo: float,
+    w: int,
 ) -> dict:
+    """AOI-free gaze features for one [lo, event) window of one event.
 
+    wf/ws/we are the window's fixations, saccades and raw eye samples; w is the
+    window length in seconds the rates are normalized by.
+    """
     eye_feats = build_eye_features(wf, ws, we, cfg["eyetracker"])
     n_fix, n_sacc = eye_feats["n_fixations"], eye_feats["n_saccades"]
 
@@ -65,7 +67,9 @@ def window_features(
         "fixation_rate_hz": event_rate(n_fix, w),
         "mean_fixation_dur_ms": eye_feats["mean_fixation_dur_ms"],
         "max_fixation_dur_ms": eye_feats["max_fixation_dur_ms"],
-        "fixation_dwell_fraction": fixation_dwell_fraction(eye_feats["total_fixation_dur_ms"], n_fix, w),
+        "fixation_dwell_fraction": fixation_dwell_fraction(
+            eye_feats["total_fixation_dur_ms"], n_fix, w
+        ),
         "dwell_time_ms": eye_feats["total_fixation_dur_ms"],
         "n_saccades": n_sacc,
         "saccade_rate_hz": event_rate(n_sacc, w),
@@ -93,25 +97,38 @@ def build_features(cfg: dict, events_df: pd.DataFrame) -> pd.DataFrame:
 
     rows = [
         {**keys, **window_features(cfg, wf, ws, we, lo, w)}
-        for keys, wf, ws, we, lo, w in event_windows(cfg, events_df, time_window, run_fixations)
+        for keys, wf, ws, we, lo, w in event_windows(
+            cfg, events_df, time_window, run_fixations
+        )
     ]
     return pd.DataFrame(rows) if rows else pd.DataFrame(columns=EVENT_KEYS)
 
 
 def build_features_dataset(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
-   
+    """Build the AOI-free events + features tables and save them to CSV.
+
+    Returns (events_df, features_df). Output names come from
+    info_request.general_events_file / general_features_file.
+
+    This is the event_windows-based sibling of
+    classification.classifier.build_features_dataset(cfg, general=True), which
+    routes through classification/features.py and additionally computes the
+    AOI-grouped SGE/GTE columns. Nothing in main.py calls this one yet.
+    """
     processed = Path(cfg["paths"]["processed"])
-    hva_cfg = cfg["help_vs_auto"]
+    req_cfg = cfg["info_request"]
 
     events_df = build_events(cfg)
-    events_out = processed / hva_cfg.get("general_events_file", "general_gaze_events.csv")
+    events_out = processed / req_cfg.get("general_events_file", "general_gaze_events.csv")
     events_df.to_csv(events_out, index=False)
     print(f"Saved {len(events_df)} rows -> {events_out}")
 
     features_df = events_df.merge(
-        build_features(cfg, events_df), on=["subject", "trial", "run", "step", "label", "window", "event_timestamp"], how="left"
+        build_features(cfg, events_df), on=EVENT_KEYS, how="left"
     )
-    features_out = processed / hva_cfg.get("general_features_file", "general_gaze_features.csv")
+    features_out = processed / req_cfg.get(
+        "general_features_file", "general_gaze_features.csv"
+    )
     features_df.to_csv(features_out, index=False)
     print(f"Saved {len(features_df)} rows -> {features_out}")
 

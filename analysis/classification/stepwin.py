@@ -32,6 +32,12 @@ def timestamp_at_step(step_timestamps: pd.Series, target_step: float) -> float:
 
 
 def build_events_steps(cfg: dict) -> pd.DataFrame:
+    """One row per help event x step window (info_request.step_windows).
+
+    Windows are counted in total_steps actions rather than seconds; only Alt
+    presses are shifted back by stepwin_lead_steps, since an automatic call
+    fires on an action rather than on a keypress.
+    """
     step_windows = cfg["info_request"]["step_windows"]
     lead = cfg["info_request"].get("stepwin_lead_steps", 0)
 
@@ -43,6 +49,7 @@ def build_events_steps(cfg: dict) -> pd.DataFrame:
         window_steps,
         label=None,
     ):
+        """Window start in ms since eye start, `window_steps` actions before the event."""
         shift = (
             lead if label == 1 else 0
         )  # only Alt presses are shifted; auto fires on an action
@@ -55,6 +62,7 @@ def build_events_steps(cfg: dict) -> pd.DataFrame:
 
 
 def build_features_steps(cfg: dict, events_df: pd.DataFrame) -> pd.DataFrame:
+    """Per-event gaze features for the step windows from build_events_steps."""
     lead = cfg["info_request"].get("stepwin_lead_steps", 0)
     at_action = (
         cfg["info_request"].get("stepwin_end") == "action"
@@ -179,8 +187,9 @@ def classify_interval(
     predict=None,
     counts_df=None,
 ):
-    """Event counts, classifiers and CSV outputs shared by the stepwin, cross-group and meanwin runs.
-    `front` adds leading columns, `equiv` ({window: k}) adds the step-equivalent column after the window."""
+    """Event counts, classifiers and CSV outputs shared by the stepwin, cross-group
+    and meanwin runs. `front` adds leading columns, `equiv` ({window: k}) adds the
+    step-equivalent column after the window."""
     processed, front = (
         Path(cfg["paths"]["processed"]),
         {"auto_interval": interval, **(front or {})},
@@ -284,7 +293,8 @@ def run_cross_interval(
     group_of = features_df["subject"].map(lambda s: expertise.get(s, "unknown"))
     test_df = features_df[group_of == test_group]
     print(
-        f"\n===== train {train_group} -> test {test_group}: auto help every {interval} actions ====="
+        f"\n===== train {train_group} -> test {test_group}: "
+        f"auto help every {interval} actions ====="
     )
     return classify_interval(
         cfg,

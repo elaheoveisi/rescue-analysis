@@ -42,6 +42,19 @@ def balanced_sample(df: pd.DataFrame, seed: int) -> pd.DataFrame:
 def window_rows(
     df: pd.DataFrame, w, features: list[str], zero_fill: list[str]
 ) -> pd.DataFrame:
+    """Slice features_df to one window and drop events the model cannot use.
+
+    Args:
+        df: Merged events + features table (one row per event x window).
+        w: The window length to keep.
+        features: Model feature columns; an event is dropped if any is still NaN.
+        zero_fill: Subset of features whose NaN means "no such event happened in
+            this window" (no fixations/saccades), so they are filled with 0
+            instead of dropping the row.
+
+    Returns:
+        The surviving rows for this window.
+    """
     rows = df[df["window"] == w].copy()
     fill_cols = [f for f in zero_fill if f in features]
     rows[fill_cols] = rows[fill_cols].fillna(0)
@@ -51,6 +64,7 @@ def window_rows(
 # ---------- model ----------
 
 def make_rf(hva_cfg: dict) -> RandomForestClassifier:
+    """Random Forest with hyperparameters read from the info_request config block."""
     return RandomForestClassifier(
         n_estimators=hva_cfg.get("rf_n_estimators", 300),
         max_depth=hva_cfg.get("rf_max_depth", 4),
@@ -143,6 +157,11 @@ def per_subject_balanced_loso(
 # ---------- scoring ----------
 
 def score(y_true: list, y_pred: list, threshold: float) -> dict[str, float | None]:
+    """Classifier metrics at one probability threshold, keyed by METRICS.
+
+    Returns all-None when y_true holds only one class, so a degenerate fold
+    contributes no value to the per-repeat mean/SD rather than a fake 0.0.
+    """
     if len(set(y_true)) < 2:
         return {
             "auc": None,
@@ -258,15 +277,16 @@ def run_classifiers(
             )
 
         # Confusion-matrix counts (below) are summed across all n_repeats repeats, so
-        # tn/fp/fn/tp are ~n_repeats x the number of held-out decisions, not per-repeat counts.
-        # recall_request/precision_request/specificity_non_request are ratios, so they're unaffected by the scaling.
+        # tn/fp/fn/tp are ~n_repeats x the number of held-out decisions, not per-repeat
+        # counts. recall_request/precision_request/specificity_non_request are ratios,
+        # so they're unaffected by the scaling.
         row = {
             "window_s": w,
             "minority_class_n_full_data": base["label"].value_counts().min(),
             "n_test_after_balancing": n_test_after_balancing,
         }
         for model_name, sc in scores.items():
-            for metric in ("auc", "accuracy", "precision", "recall", "f1"):
+            for metric in METRICS:
                 vals = [d[metric] for d in sc if d[metric] is not None]
                 row[f"{metric}_{model_name}_mean"] = np.mean(vals) if vals else None
                 row[f"{metric}_{model_name}_sd"] = (
@@ -277,7 +297,7 @@ def run_classifiers(
             # mean +/- SD across subjects (each subject weighted equally).
             per_subj = subj_scores[model_name]
             row[f"n_subjects_tested_{model_name}"] = len(per_subj)
-            for metric in ("auc", "accuracy", "precision", "recall", "f1"):
+            for metric in METRICS:
                 subj_means = []
                 for s_list in per_subj.values():
                     vals = [d[metric] for d in s_list if d[metric] is not None]
@@ -304,7 +324,8 @@ def run_classifiers(
         subj_sd = row["accuracy_rf_subj_sd"]
         if subj_mean is not None:
             print(
-                f"  average across {len(subj_scores['rf'])} subjects: {subj_mean:.3f} (SD {subj_sd:.3f})"
+                f"  average across {len(subj_scores['rf'])} subjects: "
+                f"{subj_mean:.3f} (SD {subj_sd:.3f})"
             )
 
         for model_name, cm in cms.items():
@@ -333,9 +354,14 @@ def build_features_dataset(cfg: dict, general: bool = False) -> tuple[pd.DataFra
     """Build events + eye features and save them to CSV. general=True: AOI-free features only
     (general_gaze_* files). Rerun only when the raw data, AOI labels or feature code change."""
     events_df = build_events(cfg)
-    features_df = events_df.merge(build_features(cfg, events_df, aoi=not general), on=EVENT_KEYS, how="left")
+    features_df = events_df.merge(
+        build_features(cfg, events_df, aoi=not general), on=EVENT_KEYS, how="left"
+    )
     for name, df in (("events", events_df), ("features", features_df)):
-        key, default = (f"general_{name}_file", f"general_gaze_{name}.csv") if general else (f"{name}_file", f"info_request_{name}.csv")
+        if general:
+            key, default = f"general_{name}_file", f"general_gaze_{name}.csv"
+        else:
+            key, default = f"{name}_file", f"info_request_{name}.csv"
         out = Path(cfg["paths"]["processed"]) / cfg["info_request"].get(key, default)
         df.to_csv(out, index=False)
         print(f"Saved {len(df)} rows -> {out}")

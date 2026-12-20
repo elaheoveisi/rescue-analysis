@@ -24,6 +24,7 @@ def _preprocess_eye(eye_df: pd.DataFrame, eye_cfg: dict):
 
 
 def _detect_fixations(x, y, time, eye_cfg: dict, fix_cfg: dict) -> pd.DataFrame:
+    """Run the igaze I-VT fixation detector and return fix_cfg["columns"] rows."""
     _, Efix = fixation_detection(
         x=x,
         y=y,
@@ -36,6 +37,11 @@ def _detect_fixations(x, y, time, eye_cfg: dict, fix_cfg: dict) -> pd.DataFrame:
 
 
 def _detect_saccades(x, y, time, eye_cfg: dict, sac_cfg: dict) -> pd.DataFrame:
+    """Run the igaze velocity-threshold saccade detector.
+
+    Adds saccade_id and amplitude (px) to the detector's endpoints, and returns
+    sac_cfg["columns"] with no rows when nothing crossed the thresholds.
+    """
     _, end_saccades = saccade_detection(
         x,
         y,

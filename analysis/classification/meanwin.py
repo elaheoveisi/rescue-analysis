@@ -17,25 +17,43 @@ def meanwin_windows(hva_cfg: dict) -> tuple[list[int], list[float]]:
 
 
 def meanwin_tag(hva_cfg: dict) -> str:
-    """File tag for the k range, e.g. "meanwin_k8-10", so runs over different k don't overwrite each other."""
+    """File tag for the k range, e.g. "meanwin_k8-10", so runs over different k
+    don't overwrite each other."""
     ks, _ = meanwin_windows(hva_cfg)
     return f"meanwin_k{min(ks)}-{max(ks)}"
 
 
 def run_one_interval(cfg: dict, interval: int) -> pd.DataFrame:
-    """Time-window pipeline (windows = k * mean step duration), auto help every `interval` actions."""
+    """Time-window pipeline (windows = k * mean step duration), auto help every
+    `interval` actions."""
     cfg = copy.deepcopy(cfg)
     ks, windows = meanwin_windows(cfg["info_request"])
     cfg["info_request"].update(auto_interval_steps=interval, windows_s=windows)
     suffix = f"{meanwin_tag(cfg['info_request'])}_auto{interval}"
     features_df = build_interval(cfg, suffix, build_events, build_features)
-    return classify_interval(cfg, interval, suffix, features_df, win_col="window_s", equiv=dict(zip(windows, ks)))
+    return classify_interval(
+        cfg,
+        interval,
+        suffix,
+        features_df,
+        win_col="window_s",
+        equiv=dict(zip(windows, ks, strict=True)),
+    )
 
 
 def run(cfg: dict):
+    """Time-window counterpart of stepwin.run: same classifiers, but windows are
+    k * meanwin_step_s seconds, so they line up with the step windows by duration
+    rather than by action count. Runs once per stepwin_auto_intervals value."""
     hva_cfg = cfg["info_request"]
     intervals = hva_cfg.get("stepwin_auto_intervals", [hva_cfg["auto_interval_steps"]])
-    all_results = pd.concat([run_one_interval(cfg, iv) for iv in intervals], ignore_index=True)
+    all_results = pd.concat(
+        [run_one_interval(cfg, iv) for iv in intervals], ignore_index=True
+    )
 
     processed = Path(cfg["paths"]["processed"])
-    all_results.to_csv(processed / f"info_request_classifier_results_{meanwin_tag(hva_cfg)}_all_intervals.csv", index=False)
+    tag = meanwin_tag(hva_cfg)
+    all_results.to_csv(
+        processed / f"info_request_classifier_results_{tag}_all_intervals.csv",
+        index=False,
+    )

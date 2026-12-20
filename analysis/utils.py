@@ -8,17 +8,23 @@ class SkipWith(Exception):
 
 @contextmanager
 def skip_run(flag, f):
-    """To skip a block of code.
+    """Run or skip a pipeline block based on a single-word config flag.
+
+    Use as ``with skip_run("skip", "step_name") as check, check():``. When flag
+    is one of deactivated the inner check() raises SkipWith, which is swallowed
+    here so the block body never runs; anything else runs it and prints a banner.
 
     Parameters
     ----------
     flag : str
-        skip or run.
+        "skip" to skip the block, anything else to run it.
+    f : str
+        Block name shown in the banner.
 
-    Returns
-    -------
-    None
-
+    Yields
+    ------
+    callable
+        The check() context manager to enter alongside skip_run.
     """
 
     @contextmanager
@@ -39,6 +45,8 @@ def skip_run(flag, f):
 
 
 class ColorPrint:
+    """ANSI-colored pipeline banners; skip and warning lines go to stderr."""
+
     @staticmethod
     def print_skip(message, end="\n"):
         sys.stderr.write("\x1b[88m" + message.strip() + "\x1b[0m" + end)
