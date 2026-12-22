@@ -2,24 +2,23 @@ from pathlib import Path
 
 import pandas as pd
 import yaml
+from classification.classifier import (
+    build_features_dataset as build_info_request_features,
+    run_classifiers,
+)
+from classification.meanwin import run as run_info_request_meanwin
+from classification.pause import run as run_info_request_pause
+from classification.stepwin import run as run_info_request_stepwin
 from features.extract_features import extract_features
 from features.gaze_entropy import run_entropy_grouped
-from features.general_gaze_features import (
-    build_features_dataset as build_general_gaze_features,
-)
 from features.victim_aoi import run_object_aoi
 from features.vs_mot_kmeans import run_vs_mot_kmeans
 from model.glmm import run_all as run_glmmsecond
-from model.help_vs_auto import build_features_dataset as build_help_vs_auto_features
-from model.help_vs_auto import run_models as run_help_vs_auto_models
-from model.help_vs_auto_stepwin import run as run_help_vs_auto_stepwin
 from model.power_analysis import run as run_power_analysis
 from model.pupil_stl import run as run_pupil_stl
 from model.pupil_stl_dtw import run as run_pupil_stl_dtw
 from prepare_data.data import split_all_data_by_trial
 from utils import skip_run
-
-# from validate_aoi_fixations import run_validation
 
 with open("configs/analysis.yml") as f:
     cfg = yaml.safe_load(f)
@@ -29,7 +28,20 @@ with skip_run("skip", "split_data_by_trial") as check, check():
     split_all_data_by_trial(cfg)
 
 with skip_run("skip", "vs_mot_classification") as check, check():
-    run_vs_mot_kmeans(Path(cfg["paths"]["raw"]), Path(cfg["paths"]["processed"]))
+    clusters = run_vs_mot_kmeans(
+        Path(cfg["paths"]["raw"]),
+        exclude=cfg["vs_mot"]["exclude"],
+        extra=cfg["vs_mot"]["extra"],
+    )
+    processed = Path(cfg["paths"]["processed"])
+    processed.mkdir(parents=True, exist_ok=True)
+    for name, df in (
+        ("vs_mot_subject_clusters", clusters["subject_clusters"]),
+        ("vs_mot_cluster_summary", clusters["summary"]),
+        ("vs_mot_skipped_subjects", clusters["skipped"]),
+    ):
+        df.to_csv(processed / f"{name}.csv", index=False)
+        print(f"Saved {len(df)} rows -> {name}.csv")
 
 with skip_run("skip", "extract_features") as check, check():
     df = extract_features(cfg)
@@ -40,13 +52,21 @@ with skip_run("skip", "extract_features") as check, check():
     print(f"\nfeatures -> {out}")
 
 with skip_run("skip", "victim_aoi") as check, check():
-    run_object_aoi(cfg)
-
-# with skip_run("skip", "validate_victim_aoi") as check, check():
-#     run_validation(cfg)
+    feat_df, trans_df, fix_df = run_object_aoi(cfg)
+    processed = Path(cfg["paths"]["processed"])
+    for name, df in (
+        ("object_aoi_features", feat_df),
+        ("object_aoi_transitions", trans_df),
+        ("object_aoi_fixations", fix_df),
+    ):
+        df.to_csv(processed / f"{name}.csv", index=False)
+        print(f"Saved {len(df)} rows -> {name}.csv")
 
 with skip_run("skip", "gaze_entropy") as check, check():
-    run_entropy_grouped(cfg)
+    ent_df = run_entropy_grouped(cfg)
+    out = Path(cfg["paths"]["processed"]) / "entropy_features_grouped.csv"
+    ent_df.to_csv(out, index=False)
+    print(f"Saved {len(ent_df)} rows -> {out}")
 
 with skip_run("skip", "mixed_effect_model") as check, check():
     # Read the df
@@ -61,22 +81,71 @@ with skip_run("skip", "mixed_effect_model") as check, check():
         print(f"\nglmmsecond -> {out}")
 
 with skip_run("skip", "power_analysis") as check, check():
-    run_power_analysis(cfg)
+    entropy_df, power_df = run_power_analysis(cfg)
+    processed = Path(cfg["paths"]["processed"])
+    for name, df in (
+        ("entropy_features_by_condition", entropy_df),
+        ("power_analysis_summary", power_df),
+    ):
+        df.to_csv(processed / f"{name}.csv", index=False)
+        print(f"Saved {len(df)} rows -> {name}.csv")
 
 with skip_run("skip", "general_gaze_features") as check, check():
-    build_general_gaze_features(cfg)
+    events_df, features_df = build_info_request_features(cfg, general=True)
+    for name, df in (("events", events_df), ("features", features_df)):
+        out = Path(cfg["paths"]["processed"]) / cfg["info_request"].get(
+            f"general_{name}_file", f"general_gaze_{name}.csv"
+        )
+        df.to_csv(out, index=False)
+        print(f"Saved {len(df)} rows -> {out}")
 
-with skip_run("skip", "help_vs_auto_features") as check, check():
-    build_help_vs_auto_features(cfg)
+with skip_run("skip", "info_request_features") as check, check():
+    events_df, features_df = build_info_request_features(cfg)
+    for name, df in (("events", events_df), ("features", features_df)):
+        out = Path(cfg["paths"]["processed"]) / cfg["info_request"].get(
+            f"{name}_file", f"info_request_{name}.csv"
+        )
+        df.to_csv(out, index=False)
+        print(f"Saved {len(df)} rows -> {out}")
 
-with skip_run("skip", "help_vs_auto_models") as check, check():
-    run_help_vs_auto_models(cfg)
+with skip_run("skip", "info_request_models") as check, check():
+    features_df = pd.read_csv(
+        Path(cfg["paths"]["processed"])
+        / cfg["info_request"].get("features_file", "info_request_features.csv")
+    )
+    results, shap_df, cm = run_classifiers(cfg, features_df)
+    for key, default, df in (
+        ("results_file", "info_request_classifier_results.csv", results),
+        ("confusion_matrix_file", "info_request_confusion_matrix.csv", cm),
+        ("shap_file", "info_request_shap_values.csv", shap_df),
+    ):
+        out = Path(cfg["paths"]["processed"]) / cfg["info_request"].get(key, default)
+        df.to_csv(out, index=False)
+        print(f"Saved -> {out}")
 
-with skip_run("skip", "help_vs_auto_stepwin") as check, check():
-    run_help_vs_auto_stepwin(cfg)
+with skip_run("run", "info_request_stepwin") as check, check():
+    # Pick any of: "all", "expert", "novice" -> leave-one-subject-out within that group
+    # "expert_to_novice", "novice_to_expert" -> train on one group, test on the other
+    # (reuses the "all" features files)
+    for suffix, tables in run_info_request_stepwin(cfg, modes=["all"]):
+        for name, df in tables.items():
+            df.to_csv(
+                Path(cfg["paths"]["processed"]) / f"info_request_{name}_{suffix}.csv",
+                index=False,
+            )
 
-with skip_run("skip", "pupil_stl") as check, check():
-    run_pupil_stl(cfg)
+with skip_run("skip", "info_request_pause") as check, check():
+    for suffix, tables in run_info_request_pause(cfg):
+        for name, df in tables.items():
+            df.to_csv(
+                Path(cfg["paths"]["processed"]) / f"info_request_{name}_{suffix}.csv",
+                index=False,
+            )
 
-with skip_run("skip", "pupil_stl_dtw") as check, check():
-    run_pupil_stl_dtw(cfg)  # needs pupil_stl_traces.csv from the pupil_stl step
+with skip_run("skip", "info_request_meanwin") as check, check():
+    for suffix, tables in run_info_request_meanwin(cfg):
+        for name, df in tables.items():
+            df.to_csv(
+                Path(cfg["paths"]["processed"]) / f"info_request_{name}_{suffix}.csv",
+                index=False,
+            )
