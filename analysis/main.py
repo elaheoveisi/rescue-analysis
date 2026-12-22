@@ -15,6 +15,8 @@ from features.victim_aoi import run_object_aoi
 from features.vs_mot_kmeans import run_vs_mot_kmeans
 from model.glmm import run_all as run_glmmsecond
 from model.power_analysis import run as run_power_analysis
+from model.pupil_stl import run as run_pupil_stl
+from model.pupil_stl_dtw import run as run_pupil_stl_dtw
 from prepare_data.data import split_all_data_by_trial
 from utils import skip_run
 
