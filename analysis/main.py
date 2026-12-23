@@ -12,7 +12,12 @@ from classification.classifier import run_models as run_info_request_models
 from classification.meanwin import run as run_info_request_meanwin
 from classification.pause import run as run_info_request_pause
 from classification.stepwin import run as run_info_request_stepwin
+from model.alt_only_reward import run as run_alt_only_reward
 from model.power_analysis import run as run_power_analysis
+from model.slip_predict import run as run_slip_predict
+from model.stage_anova import run as run_stage_anova
+from model.struggle_eyes import run as run_struggle_eyes
+from model.struggle_predict import run as run_struggle_predict
 from prepare_data.data import split_all_data_by_trial
 from utils import skip_run
 
@@ -74,7 +79,7 @@ with skip_run("skip", "info_request_features") as check, check():
 with skip_run("skip", "info_request_models") as check, check():
     run_info_request_models(cfg)
 
-with skip_run("run", "info_request_stepwin") as check, check():
+with skip_run("skip", "info_request_stepwin") as check, check():
     # Pick any of: "all", "expert", "novice" -> leave-one-subject-out within that group
     # "expert_to_novice", "novice_to_expert" -> train on one group, test on the other
     # (reuses the "all" features files)
@@ -87,3 +92,28 @@ with skip_run("skip", "info_request_pause") as check, check():
 
 with skip_run("skip", "info_request_meanwin") as check, check():
     run_info_request_meanwin(cfg)
+
+with skip_run("run", "alt_only_reward") as check, check():
+    # Eye/AOI features vs reward after each Alt press (see model/alt_only_reward.py)
+    out = run_alt_only_reward(cfg)
+    print(f"\nalt_only_reward -> {out}")
+
+with skip_run("skip", "stage_anova") as check, check():
+    # Rewards and eye features across stages, LLM vs no-LLM (see model/stage_anova.py)
+    out = run_stage_anova(cfg)
+    print(f"\nstage_anova -> {out}")
+
+with skip_run("skip", "struggle_eyes") as check, check():
+    # Gaze entropy while struggling vs playing normally (see model/struggle_eyes.py)
+    out = run_struggle_eyes(cfg)
+    print(f"\nstruggle_eyes -> {out}")
+
+with skip_run("skip", "struggle_predict") as check, check():
+    # Predict struggle blocks from eye features (see model/struggle_predict.py)
+    out = run_struggle_predict(cfg)
+    print(f"\nstruggle_predict -> {out}")
+
+with skip_run("skip", "slip_predict") as check, check():
+    # Predict a slip after AI help from eye movements (see model/slip_predict.py)
+    out = run_slip_predict(cfg)
+    print(f"\nslip_predict -> {out}")
