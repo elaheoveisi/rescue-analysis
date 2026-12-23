@@ -1,3 +1,5 @@
+import itertools
+
 import pandas as pd
 
 DEFAULT_OFFSCREEN_LABEL: str = "offscreen"
@@ -44,7 +46,7 @@ def aoi_transition_matrix(fix_aoi_df: pd.DataFrame, aois: list[dict]) -> pd.Data
     matrix = pd.DataFrame(0, index=labels, columns=labels)
     sequence = fix_aoi_df[fix_aoi_df["aoi"] != DEFAULT_OFFSCREEN_LABEL]["aoi"].tolist()
 
-    for src, dst in zip(sequence[:-1], sequence[1:]):
+    for src, dst in itertools.pairwise(sequence):
         if src in matrix.index and dst in matrix.columns:
             matrix.loc[src, dst] += 1
     return matrix

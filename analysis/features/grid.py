@@ -28,14 +28,18 @@ def cam_bounds(game_row: pd.Series) -> tuple[int, int, int, int]:
     return x0, y0, x0 + size, y0 + size
 
 
-def extract_run_states(game_stream: dict, game_df: pd.DataFrame, trial_field="trial_id") -> pd.DataFrame:
+def extract_run_states(
+    game_stream: dict, game_df: pd.DataFrame, trial_field="trial_id"
+) -> pd.DataFrame:
     """Read each run's changing grid with the camera state from the SAME frame."""
     columns = ["timestamp", "grid", "agent_x", "agent_y", "room_size",
                "cam_top_x", "cam_top_y", "cam_view_w", "cam_view_h"]
     if game_df.empty:
         return pd.DataFrame(columns=columns)
     times = np.asarray(game_stream["time_stamps"], dtype=float)
-    selected = np.flatnonzero((times >= game_df["timestamp"].min()) & (times <= game_df["timestamp"].max()))
+    selected = np.flatnonzero(
+        (times >= game_df["timestamp"].min()) & (times <= game_df["timestamp"].max())
+    )
     trials = set(game_df[trial_field].dropna()) if trial_field in game_df else None
     rows, previous_grid = [], None
     for i in selected:
@@ -59,7 +63,11 @@ def extract_run_states(game_stream: dict, game_df: pd.DataFrame, trial_field="tr
             grid.setflags(write=False)
             previous_grid = grid
         rows.append({**{k: state.get(k) for k in columns}, "timestamp": times[i], "grid": grid})
-    return pd.DataFrame(rows, columns=columns).sort_values("timestamp", kind="stable").reset_index(drop=True)
+    return (
+        pd.DataFrame(rows, columns=columns)
+        .sort_values("timestamp", kind="stable")
+        .reset_index(drop=True)
+    )
 
 
 def extract_run_grid(game_stream: dict, game_df: pd.DataFrame) -> dict | None:
@@ -68,10 +76,16 @@ def extract_run_grid(game_stream: dict, game_df: pd.DataFrame) -> dict | None:
     The game emits a grid frame at episode reset, which happens between the
     previous run's end and this run's first timestamped game step. Searching
     strictly within [t0, t1] misses that frame for any run after the first.
+
+    Not called by the current pipeline; kept as the reset-frame fallback for
+    runs where extract_run_states finds no grid inside the run's own window.
     """
     t0 = float(game_df["timestamp"].iloc[0])
     last_grid: dict | None = None
-    for ts, v in zip(game_stream["time_stamps"], game_stream["time_series"]):
+    # XDF writes the two lists together; a short read is tolerated, not fatal.
+    for ts, v in zip(
+        game_stream["time_stamps"], game_stream["time_series"], strict=False
+    ):
         if ts > t0:
             break
         try:

@@ -32,6 +32,12 @@ def timestamp_at_step(step_timestamps: pd.Series, target_step: float) -> float:
 
 
 def build_events_steps(cfg: dict) -> pd.DataFrame:
+    """One row per help event x step window (info_request.step_windows).
+
+    Windows are counted in total_steps actions rather than seconds; only Alt
+    presses are shifted back by stepwin_lead_steps, since an automatic call
+    fires on an action rather than on a keypress.
+    """
     step_windows = cfg["info_request"]["step_windows"]
     lead = cfg["info_request"].get("stepwin_lead_steps", 0)
 
@@ -43,6 +49,7 @@ def build_events_steps(cfg: dict) -> pd.DataFrame:
         window_steps,
         label=None,
     ):
+        """Window start in ms since eye start, `window_steps` actions before the event."""
         shift = (
             lead if label == 1 else 0
         )  # only Alt presses are shifted; auto fires on an action
@@ -55,6 +62,7 @@ def build_events_steps(cfg: dict) -> pd.DataFrame:
 
 
 def build_features_steps(cfg: dict, events_df: pd.DataFrame) -> pd.DataFrame:
+    """Per-event gaze features for the step windows from build_events_steps."""
     lead = cfg["info_request"].get("stepwin_lead_steps", 0)
     at_action = (
         cfg["info_request"].get("stepwin_end") == "action"
@@ -179,12 +187,10 @@ def classify_interval(
     predict=None,
     counts_df=None,
 ):
-    """Event counts, classifiers and CSV outputs shared by the stepwin, cross-group and meanwin runs.
-    `front` adds leading columns, `equiv` ({window: k}) adds the step-equivalent column after the window."""
-    processed, front = (
-        Path(cfg["paths"]["processed"]),
-        {"auto_interval": interval, **(front or {})},
-    )
+    """Event counts and classifiers shared by the stepwin, cross-group and meanwin
+    runs; returns the tables the caller writes. `front` adds leading columns,
+    `equiv` ({window: k}) adds the step-equivalent column after the window."""
+    front = {"auto_interval": interval, **(front or {})}
 
     def tag(df):
         df = df.rename(columns={"window_steps": win_col, "window_s": win_col})
@@ -196,34 +202,29 @@ def classify_interval(
 
     counts = event_counts(cfg, features_df if counts_df is None else counts_df)
     print_counts(counts, interval)
-    tag(counts).to_csv(
-        processed / f"info_request_event_counts_{suffix}.csv", index=False
-    )
     results, shap_df, cm = run_classifiers(cfg, features_df, predict=predict)
     results = tag(results)
     results["n_per_class_after_balancing"] = results["n_test_after_balancing"] / 2
-    for name, df in (
-        ("classifier_results", results),
-        ("confusion_matrix", cm),
-        ("shap_values", shap_df),
-    ):
-        df.rename(columns={"window_s": win_col}).to_csv(
-            processed / f"info_request_{name}_{suffix}.csv", index=False
-        )
     print(f"\n=== Results ({suffix}) ===\n{results.to_string(index=False)}")
-    return results
+    return {
+        "event_counts": tag(counts),
+        "classifier_results": results,
+        "confusion_matrix": cm.rename(columns={"window_s": win_col}),
+        "shap_values": shap_df.rename(columns={"window_s": win_col}),
+    }
 
 
 def run_one_interval(
     cfg: dict, interval: int, group: str | None = None
-) -> pd.DataFrame:
+) -> tuple[str, dict[str, pd.DataFrame]]:
     """Full stepwin pipeline with automatic help every `interval` actions; `group`
-    ("expert"/"novice") keeps only that expertise group and tags the outputs."""
+    ("expert"/"novice") keeps only that expertise group and tags the outputs.
+    Returns the output (suffix, tables) pair the caller writes."""
     cfg = copy.deepcopy(cfg)
     cfg["info_request"].update(auto_interval_steps=interval, expertise_filter=group)
     suffix = "_".join(filter(None, [stepwin_name(cfg), group, f"auto{interval}"]))
     features_df = build_interval(cfg, suffix, build_events_steps, build_features_steps)
-    return classify_interval(cfg, interval, suffix, features_df)
+    return suffix, classify_interval(cfg, interval, suffix, features_df)
 
 
 def cross_group_predictor(expertise: dict, train_group: str, test_group: str):
@@ -266,7 +267,7 @@ def cross_group_predictor(expertise: dict, train_group: str, test_group: str):
 
 def run_cross_interval(
     cfg: dict, interval: int, train_group: str, test_group: str
-) -> pd.DataFrame:
+) -> tuple[str, dict[str, pd.DataFrame]]:
     """Train on one expertise group, test on the other. Reuses the all-participant
     stepwin features for this interval (run mode "all" first), split by `expertise:`."""
     hva_cfg, name = cfg["info_request"], stepwin_name(cfg)
@@ -284,12 +285,14 @@ def run_cross_interval(
     group_of = features_df["subject"].map(lambda s: expertise.get(s, "unknown"))
     test_df = features_df[group_of == test_group]
     print(
-        f"\n===== train {train_group} -> test {test_group}: auto help every {interval} actions ====="
+        f"\n===== train {train_group} -> test {test_group}: "
+        f"auto help every {interval} actions ====="
     )
-    return classify_interval(
+    suffix = f"{name}_{train_group}_to_{test_group}_auto{interval}"
+    return suffix, classify_interval(
         cfg,
         interval,
-        f"{name}_{train_group}_to_{test_group}_auto{interval}",
+        suffix,
         features_df,
         front={"train_group": train_group, "test_group": test_group},
         predict=cross_group_predictor(expertise, train_group, test_group),
@@ -300,10 +303,11 @@ def run_cross_interval(
 def run(cfg: dict, modes=("all",)):
     """modes: any of "all", "expert", "novice" (LOSO within that group) and
     "expert_to_novice", "novice_to_expert" (train on one group, test on the other).
-    Each mode saves under its own file tag, e.g. *_stepwin_expert_auto20.csv."""
+    Returns the (suffix, tables) pairs the caller writes as
+    info_request_{name}_{suffix}.csv -- one per interval, plus one
+    *_all_intervals entry per mode, e.g. suffix "stepwin_expert_auto20"."""
     hva_cfg = cfg["info_request"]
     intervals = hva_cfg.get("stepwin_auto_intervals", [hva_cfg["auto_interval_steps"]])
-    processed = Path(cfg["paths"]["processed"])
     cols = [
         "auto_interval",
         "window_steps",
@@ -314,32 +318,29 @@ def run(cfg: dict, modes=("all",)):
         "auc_rf_subj_mean",
     ]
 
+    outputs = []
     for mode in modes:
         if mode in WITHIN_MODES:
             group = WITHIN_MODES[mode]
-            all_results = pd.concat(
-                [run_one_interval(cfg, iv, group) for iv in intervals],
-                ignore_index=True,
-            )
+            parts = [run_one_interval(cfg, iv, group) for iv in intervals]
             tag = f"{stepwin_name(cfg)}_{group}" if group else stepwin_name(cfg)
         elif mode in CROSS_MODES:
             train_group, test_group = CROSS_MODES[mode]
-            all_results = pd.concat(
-                [
-                    run_cross_interval(cfg, iv, train_group, test_group)
-                    for iv in intervals
-                ],
-                ignore_index=True,
-            )
+            parts = [
+                run_cross_interval(cfg, iv, train_group, test_group)
+                for iv in intervals
+            ]
             tag = f"{stepwin_name(cfg)}_{mode}"
         else:
             raise ValueError(
                 f"Unknown stepwin mode {mode!r}; use one of {[*WITHIN_MODES, *CROSS_MODES]}"
             )
-        all_results.to_csv(
-            processed / f"info_request_classifier_results_{tag}_all_intervals.csv",
-            index=False,
+        outputs.extend(parts)
+        all_results = pd.concat(
+            [tables["classifier_results"] for _, tables in parts], ignore_index=True
         )
+        outputs.append((f"{tag}_all_intervals", {"classifier_results": all_results}))
 
         print(f"\n=== Accuracy by auto interval ({mode}) ===")
         print(all_results[cols].round(3).to_string(index=False))
+    return outputs

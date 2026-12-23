@@ -73,7 +73,6 @@ analysis:
     fixation_aoi_file: fixations_aoi.csv
     aoi_transitions_file: aoi_transitions.csv
 
-
 entropy_groups:
   Victim: [victim, fake_victim]
   Hazard: [lava]
@@ -83,8 +82,8 @@ entropy_groups:
 # Accepted Alt presses vs reconstructed automatic requests (50 actions since last AI call)
 # classification. See analysis/classification/classifier.py.
 info_request:
-  exclude_participants: [ P005, P013,P012 ]
-  llm_trials: [ gemini, openai ] # dummy has no LLM, so no automatic events -- gemini and openai are pooled, not modeled separately
+  exclude_participants: [P005, P013, P012]
+  llm_trials: [gemini, openai] # dummy has no LLM, so no automatic events -- gemini and openai are pooled, not modeled separately
   auto_interval_steps: 50 # total_steps actions, restarted after every AI call
   pause_taus: [0.25, 0.5, 0.75, 1.0, 1.5, 2.0] # pause windows (classification/pause.py): gaze in the first tau seconds after an action; request = pause ends in an Alt press
   stepwin_end: action # press = Alt windows end at the press; action = end at the last action's timestamp (drops the gap before the press)
@@ -103,7 +102,7 @@ info_request:
   n_balance_repeats: 10 # repeats of majority-class downsampling, averaged
   ablation_n_repeats: 5 # same, but for ablation_auc -- reruns once per feature, so kept lower than n_balance_repeats
   random_state: 42
- 
+
   rf_n_estimators: 300 # trees per LOSO fold fit (used for both accuracy and SHAP)
   rf_max_depth: 3
   rf_min_samples_leaf: 10
@@ -134,33 +133,32 @@ info_request:
       mean_saccade_amp_px,
     ]
 
-  features:
-    [
+  features: [
       # -- not AOI-based: pure eye-movement kinematics, independent of what was being looked at --
       sge, 
       gte,
       fixation_rate_hz,
       mean_fixation_dur_ms,
-      dwell_time_ms,               # removed: grows with window length
+      dwell_time_ms, # removed: grows with window length
       #fixation_dwell_fraction,       # fair version of dwell time (dwell / window length)
-      n_saccades,                  # removed: grows with window length
+      n_saccades, # removed: grows with window length
       saccade_rate_hz,
-      mean_saccade_dur_ms,         # removed: tracks window length
-      peak_saccade_velocity_px_s,  # removed: tracks window length
-      saccade_amp_sd_px,           # removed: tracks window length
+      mean_saccade_dur_ms, # removed: tracks window length
+      peak_saccade_velocity_px_s, # removed: tracks window length
+      saccade_amp_sd_px, # removed: tracks window length
       mean_pupil_diameter,
       peak_pupil_diameter,
       std_pupil_diam,                # pupil variability: SD of valid pupil samples in the window
       saccade_velocity_px_s,        # mean saccade velocity (fair replacement for peak); r with window length .14
       mean_saccade_amp_px,           # mean saccade amplitude; r with window length .27
       # pupil_slope_per_s,
-      #gaze_dispersion_px,
-       #scanpath_length_rate_px_s,
+      # gaze_dispersion_px,
+      #scanpath_length_rate_px_s,
       # blink_rate_hz,
 
       # -- AOI-based: which entropy_groups category (Victim/Hazard/Access/Interface) gaze moved between --
       # aoi_transition_rate_hz,
-       #revisit_count,
+      #revisit_count,
     ]
 
 # Eye/AOI features vs reward after each Alt press (model/alt_only_reward.py).
@@ -275,6 +273,23 @@ slip_predict:
   random_forest: { n_estimators: 300, max_depth: 3, min_samples_leaf: 10 }
   threshold: 0.5 # probability cut for balanced accuracy
   output_dir: slip_predict # under paths.processed
+
+# Pupil-SD workload trace + probabilistic STL monitor (analysis/model/pupil_stl.py)
+pupil_stl:
+  window_s: 5 # rolling pupil-SD window
+  n_boot: 100 # within-window bootstrap draws for the SD range
+  n_models: 50 # logistic ensemble size (calibration, leave-one-participant-out)
+  tau: 0.75 # spec threshold: P(high workload) <= tau
+  spec_window_s: 30 # Historically_[0, W]
+  beta: 50 # log-sum-exp sharpness of the soft-min
+  min_participants: 3 # participants needed at a time point to plot a group curve
+  sweep_spec_window_s: [5, 10, 15, 30, 60, 120] # spec windows W compared at pickup
+  sweep_tau: [0.5, 0.55, 0.6, 0.65, 0.75] # thresholds compared in the predicate exploration
+  tau_grid: [0.5, 0.9, 0.02] # start, stop, step for the threshold sweep
+  event_pre_s: 30 # event-locked window before a pickup
+  event_post_s: 15 # ... and after it
+  exclude_participants: [P011] # excluded from the pupil/STL analysis (outlier in the DTW distances)
+  seed: 0
 
 xdf:
   game_stream: SARGame

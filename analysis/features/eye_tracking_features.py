@@ -2,6 +2,19 @@ import numpy as np
 import pandas as pd
 from igaze.detectors import fixation_detection, saccade_detection
 
+from .gaze_window_stats import (
+    blink_rate,
+    event_rate,
+    fixation_dwell_fraction,
+    gaze_dispersion,
+    last_saccade_features,
+    pupil_trend,
+    saccade_amplitude_sd,
+    saccade_peak_velocity,
+    saccade_velocity,
+    scanpath_length_rate,
+)
+
 "The reason we used this: https://link.springer.com/article/10.3758/s13428-013-0422-2"
 
 
@@ -24,6 +37,7 @@ def _preprocess_eye(eye_df: pd.DataFrame, eye_cfg: dict):
 
 
 def _detect_fixations(x, y, time, eye_cfg: dict, fix_cfg: dict) -> pd.DataFrame:
+    """Run the igaze I-VT fixation detector and return fix_cfg["columns"] rows."""
     _, Efix = fixation_detection(
         x=x,
         y=y,
@@ -36,6 +50,11 @@ def _detect_fixations(x, y, time, eye_cfg: dict, fix_cfg: dict) -> pd.DataFrame:
 
 
 def _detect_saccades(x, y, time, eye_cfg: dict, sac_cfg: dict) -> pd.DataFrame:
+    """Run the igaze velocity-threshold saccade detector.
+
+    Adds saccade_id and amplitude (px) to the detector's endpoints, and returns
+    sac_cfg["columns"] with no rows when nothing crossed the thresholds.
+    """
     _, end_saccades = saccade_detection(
         x,
         y,
@@ -160,4 +179,42 @@ def build_eye_features(
         else None,
         "mean_pupil_diam": mean_pupil,
         "std_pupil_diam": std_pupil,
+    }
+
+
+def kinematics(
+    cfg: dict, wf: pd.DataFrame, ws: pd.DataFrame, we: pd.DataFrame, lo: float, w: float
+) -> dict:
+    """AOI-free gaze features for one [lo, event) window of one event.
+
+    wf/ws/we are the window's fixations, saccades and raw eye samples; w is the
+    window length in seconds the rates are normalized by, and lo the window start
+    in ms used for the pupil slope.
+
+    classification/features.py and general_gaze_features.py each carried a copy of
+    this dictionary; they computed the identical feature set, so they share this one.
+    """
+    eye_feats = build_eye_features(wf, ws, we, cfg["eyetracker"])
+    n_fix, n_sacc = eye_feats["n_fixations"], eye_feats["n_saccades"]
+    return {
+        "fixation_rate_hz": event_rate(n_fix, w),
+        "mean_fixation_dur_ms": eye_feats["mean_fixation_dur_ms"],
+        "max_fixation_dur_ms": eye_feats["max_fixation_dur_ms"],
+        "fixation_dwell_fraction": fixation_dwell_fraction(
+            eye_feats["total_fixation_dur_ms"], n_fix, w
+        ),
+        "dwell_time_ms": eye_feats["total_fixation_dur_ms"],
+        "n_saccades": n_sacc,
+        "saccade_rate_hz": event_rate(n_sacc, w),
+        "mean_saccade_dur_ms": eye_feats["mean_saccade_dur_ms"],
+        "mean_saccade_amp_px": eye_feats["mean_saccade_amp_px"],
+        "saccade_velocity_px_s": saccade_velocity(ws),
+        "peak_saccade_velocity_px_s": saccade_peak_velocity(ws, we, cfg["eyetracker"]),
+        "saccade_amp_sd_px": saccade_amplitude_sd(ws),
+        "std_pupil_diam": eye_feats["std_pupil_diam"],
+        "gaze_dispersion_px": gaze_dispersion(wf),
+        "scanpath_length_rate_px_s": scanpath_length_rate(wf, w),
+        "blink_rate_hz": blink_rate(we, w),
+        **last_saccade_features(ws, we, cfg["eyetracker"]),
+        **pupil_trend(we, lo, missing=cfg["eyetracker"].get("missing", 0.0)),
     }

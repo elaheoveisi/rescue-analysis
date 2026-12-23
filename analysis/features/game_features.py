@@ -5,6 +5,9 @@ from .game_steps import action_timestamps
 
 def extract_game_features(game_data) -> dict:
     """Observed actions/rewards; missing terminal or inter-frame actions stay unknown."""
+    # Called for its validation side effects only: raises on a non-monotonic or
+    # non-integer total_steps counter, so bad runs fail here rather than as
+    # silently wrong action counts below.
     action_timestamps(game_data)
     frame = game_data.sort_values("timestamp", kind="stable").copy()
     frame["total_steps"] = pd.to_numeric(frame["total_steps"])
@@ -15,7 +18,9 @@ def extract_game_features(game_data) -> dict:
     n_actions = len(actions)
     return {
         "n_actions": n_actions,
-        "n_llm_calls": int(frame["llm_request_id"].nunique()) if "llm_request_id" in frame else None,
+        "n_llm_calls": (
+            int(frame["llm_request_id"].nunique()) if "llm_request_id" in frame else None
+        ),
         "saved_victims": int(saved) if pd.notna(saved) else None,
         "mean_reward": float(rewards.mean()) if rewards.notna().any() else None,
         "total_reward": float(rewards.sum()) if rewards.notna().any() else None,

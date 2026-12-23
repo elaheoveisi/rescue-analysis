@@ -1,5 +1,6 @@
 """Stream parsing and trial-splitting utilities."""
 
+import itertools
 import json
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pandas as pd
 
 
 def get_stream(streams: list, name: str) -> dict | None:
+    """Return the XDF stream whose info name matches, or None if absent."""
     return next((s for s in streams if s["info"].get("name", [""])[0] == name), None)
 
 
@@ -29,6 +31,9 @@ def extract_grids(
     Returns:
         If include_victim_health is False: {trial_id: grid}
         If include_victim_health is True:  {trial_id: {"grid": ..., "victim_health": ...}}
+
+    Not called by the current pipeline: the per-run grids come from
+    features.grid.extract_run_states, which also captures the camera state.
     """
     result: dict = {}
     for v in game_stream["time_series"]:
@@ -58,7 +63,8 @@ def parse_game(stream: dict, tfield: str) -> dict[str, list[dict]]:
         {trial_id: list[dict]} with one row list per trial.
     """
     trial_rows: dict[str, list[dict]] = {}
-    for ts, v in zip(stream["time_stamps"], stream["time_series"]):
+    # XDF writes the two lists together; a short read is tolerated, not fatal.
+    for ts, v in zip(stream["time_stamps"], stream["time_series"], strict=False):
         try:
             d = json.loads(v[0] if isinstance(v, (list, tuple, np.ndarray)) else v)
         except (json.JSONDecodeError, TypeError):
@@ -133,7 +139,7 @@ def split_streams_by_trial(
 
         runs: dict[int, dict[str, pd.DataFrame]] = {}
         run_num = 1
-        for s, e in zip(bounds, bounds[1:]):
+        for s, e in itertools.pairwise(bounds):
             if s >= e:
                 continue
             slc = pd.DataFrame(rows[s:e])

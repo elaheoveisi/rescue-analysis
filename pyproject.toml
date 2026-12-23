@@ -1,0 +1,15 @@
+[tool.ruff]
+# Kept above the 79 in tox.ini's flake8 block: several pipeline lines carry an
+# inline citation or a research caveat that reads badly when split.
+line-length = 100
+target-version = "py310"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E4", "E5", "E7", "E9", "F", "W", "B", "C4", "RUF"]
+# power_analysis.py and victim_aoi.py must add analysis/ to sys.path before
+# importing the sibling packages, so their imports cannot all sit at the top.
+ignore = ["E402"]
+
+[tool.ruff.lint.per-file-ignores]
+"analysis/__init__.py" = ["F401"]

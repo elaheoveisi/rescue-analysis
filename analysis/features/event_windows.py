@@ -1,5 +1,5 @@
-"""Loading runs and walking event windows -- shared by help_vs_auto_features.py
-(stepwin/meanwin) and general_gaze_features.py, so this logic exists once."""
+"""Loading runs and walking event windows -- shared by classification/features.py
+(load_run) and general_gaze_features.py, so this logic exists once."""
 
 from __future__ import annotations
 
@@ -8,7 +8,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from features.game_steps import action_timestamps, trial_event_timeline, validate_eye_origin, window_slice
+from features.game_steps import (
+    action_timestamps,
+    trial_event_timeline,
+    validate_eye_origin,
+    window_slice,
+)
 
 
 def valid_window(lo: float, hi: float) -> bool:
@@ -24,7 +29,9 @@ def key_row(sid: str, trial: str, run: int, step, label, w, ts) -> dict:
     }
 
 
-def time_window(step_ts, eye_min: float, step, w: float, event_ts: float) -> tuple[float, float, float]:
+def time_window(
+    step_ts, eye_min: float, step, w: float, event_ts: float
+) -> tuple[float, float, float]:
     """Window of the last `w` seconds before the event, in ms since eye start."""
     event_rel_ms = (event_ts - eye_min) * 1000.0
     return event_rel_ms - w * 1000.0, event_rel_ms, w
@@ -32,12 +39,12 @@ def time_window(step_ts, eye_min: float, step, w: float, event_ts: float) -> tup
 
 def llm_runs(store: pd.HDFStore, cfg: dict):
     """Yield (subject, trial, run number, game key) for every LLM-trial run with
-    eye data. Skips help_vs_auto.exclude_participants and, when
-    help_vs_auto.expertise_filter is set, subjects of the other group."""
-    hva_cfg = cfg["help_vs_auto"]
-    exclude = set(hva_cfg.get("exclude_participants", []))
-    llm_trials = hva_cfg.get("llm_trials", ["gemini", "openai"])  # pooled, not split
-    group = hva_cfg.get("expertise_filter")
+    eye data. Skips info_request.exclude_participants and, when
+    info_request.expertise_filter is set, subjects of the other group."""
+    req_cfg = cfg["info_request"]
+    exclude = set(req_cfg.get("exclude_participants", []))
+    llm_trials = req_cfg.get("llm_trials", ["gemini", "openai"])  # pooled, not split
+    group = req_cfg.get("expertise_filter")
     expertise = cfg.get("expertise", {})
     keys = store.keys()
     for gk in [k for k in keys if k.endswith("/game")]:
@@ -51,14 +58,21 @@ def llm_runs(store: pd.HDFStore, cfg: dict):
         yield sid, trial, int(run_dir.replace("run_", "")), gk
 
 
-def run_events(store: pd.HDFStore, gk: str, game: pd.DataFrame, interval: int, timelines: dict) -> pd.DataFrame:
+def run_events(
+    store: pd.HDFStore,
+    gk: str,
+    game: pd.DataFrame,
+    interval: int,
+    timelines: dict,
+) -> pd.DataFrame:
     """Help events (manual + reconstructed automatic) that fall inside this run.
     The timeline is built once per trial (all runs joined) and cached in `timelines`."""
     _, sid, trial, _, _ = gk.split("/")
     if (sid, trial) not in timelines:
         timelines[(sid, trial)] = trial_event_timeline(store, gk, interval)
     timeline = timelines[(sid, trial)]
-    return timeline[timeline["timestamp"].between(game["timestamp"].min(), game["timestamp"].max())]
+    lo, hi = game["timestamp"].min(), game["timestamp"].max()
+    return timeline[timeline["timestamp"].between(lo, hi)]
 
 
 def load_run(store: pd.HDFStore, sid: str, trial: str, run: int):
@@ -104,12 +118,22 @@ def event_windows(cfg: dict, events_df: pd.DataFrame, compute_window, fixations_
             step_ts = action_timestamps(game)
 
             for _, ev in sub_events.iterrows():
-                window = compute_window(step_ts, eye_min, ev["step"], ev["window"], ev["event_timestamp"])
+                window = compute_window(
+                    step_ts, eye_min, ev["step"], ev["window"], ev["event_timestamp"]
+                )
                 if window is None or not valid_window(window[0], window[1]):
                     continue
                 lo, hi, w_arg = window
                 yield (
-                    key_row(sid, trial, run, ev["step"], ev["label"], ev["window"], ev["event_timestamp"]),
+                    key_row(
+                        sid,
+                        trial,
+                        run,
+                        ev["step"],
+                        ev["label"],
+                        ev["window"],
+                        ev["event_timestamp"],
+                    ),
                     window_slice(fix, "start_ms", lo, hi),
                     window_slice(sacc, "start_ms", lo, hi),
                     window_slice(eye, "rel_ms", lo, hi),

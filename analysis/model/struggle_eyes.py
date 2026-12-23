@@ -28,7 +28,7 @@ import pandas as pd
 from scipy import stats
 from statsmodels.stats.multitest import multipletests
 
-from classification.features import kinematics
+from features.eye_tracking_features import kinematics
 from features.event_windows import load_run, window_slice
 from features.gaze_entropy import general_entropy_features
 from model.alt_only_reward import STAGES

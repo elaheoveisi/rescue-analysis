@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 
 import numpy as np
@@ -44,12 +45,12 @@ def gte(matrix: pd.DataFrame) -> float | None:
         h_cond = -np.sum(p_cond * np.log2(p_cond + 1e-12), axis=1)
     p_i = row_totals.flatten() / row_totals.sum()
     return float(np.sum(p_i * h_cond))
-    """https://www.tandfonline.com/doi/epdf/10.1080/13658816.2024.2348747?needAccess=true 
+    """https://www.tandfonline.com/doi/epdf/10.1080/13658816.2024.2348747?needAccess=true
       n that study, participants had to choose a hospital under uncertainty
         and time pressure. They reported strategies such as preferring straighter
-          roads versus denser road networks. The researchers then used GTE to 
+          roads versus denser road networks. The researchers then used GTE to
           test whether those different decision strategies were visible in their
-            eye movements. 
+            eye movements.
       They found significant differences in GTE between the strategy groups  """
 
 
@@ -57,7 +58,7 @@ def build_transition_matrix(labeled: pd.DataFrame, types: list) -> pd.DataFrame:
     """Build a transition count matrix over obj_type for the given type labels."""
     matrix = pd.DataFrame(0, index=types, columns=types)
     seq = [t for t in labeled["obj_type"].tolist() if t in types]
-    for src, dst in zip(seq[:-1], seq[1:]):
+    for src, dst in itertools.pairwise(seq):
         matrix.loc[src, dst] += 1
     return matrix
 
@@ -244,8 +245,4 @@ def run_entropy_grouped(cfg: dict) -> pd.DataFrame:
             "gte": gte(gte_matrix),
         })
 
-    ent_df = pd.DataFrame(rows)
-    out = processed / "entropy_features_grouped.csv"
-    ent_df.to_csv(out, index=False)
-    print(f"Saved {len(ent_df)} rows -> {out}")
-    return ent_df
+    return pd.DataFrame(rows)
