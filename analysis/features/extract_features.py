@@ -21,12 +21,36 @@ def load_data_from_h5(cfg: dict) -> dict:
     return data
 
 
-def extract_features(cfg: dict) -> pd.DataFrame:
-    """Extract per-trial features for all subjects and trials.
+def filter_subjects(data: dict, subjects: list[str]) -> dict:
+    """Keep only the runs belonging to `subjects`.
+
+    data.h5 is a rebuild artifact and can hold runs for participants that
+    configs/analysis.yml has since dropped from `sub`; without this filter they flow
+    into features_all_subjects.csv, where participant counts are then wrong.
 
     Args:
-        data: {sub: {trial_id: {run_num: {"game": DataFrame, "eye_tracking": DataFrame}}}}
-        cfg:  Full config dict.
+        data: Nested {subject: {trial: {run: streams}}} dict from load_data_from_h5.
+        subjects: Participant ids to keep. Empty keeps everything.
+
+    Returns:
+        The same structure restricted to `subjects`.
+    """
+    if not subjects:
+        return data
+    wanted = set(subjects)
+    return {sid: runs for sid, runs in data.items() if sid in wanted}
+
+
+def extract_features(cfg: dict) -> pd.DataFrame:
+    """Extract per-run eye, AOI and game features for every configured subject and trial.
+
+    Reads data.h5 (written by split_all_data_by_trial), and also writes each
+    run's fixations, saccades, eye-feature and game-feature CSVs under
+    cfg["paths"]["processed"]/<subject>/<trial>/. Runs whose participant is absent
+    from cfg["sub"] are skipped and reported.
+
+    Args:
+        cfg: Full config dict.
 
     Returns:
         DataFrame with one row per run.
@@ -41,6 +65,12 @@ def extract_features(cfg: dict) -> pd.DataFrame:
 
     # Read the data.h5 here
     data = load_data_from_h5(cfg)
+    subjects = [str(s) for s in cfg.get("sub", [])]
+    if subjects:
+        skipped = sorted(set(data) - set(subjects))
+        if skipped:
+            print(f"  skipping subjects absent from cfg sub: {skipped}")
+        data = filter_subjects(data, subjects)
 
     rows = []
     for sub, trials in data.items():
@@ -49,6 +79,8 @@ def extract_features(cfg: dict) -> pd.DataFrame:
                 game_data = streams["game"]
                 eye_data = streams["eye_tracking"]
 
+                if game_data.empty or eye_data.empty or not game_data["action"].notna().any():
+                    continue
                 et = run_eyetracking(eye_data, cfg)
                 aoi = run_aoi(et["fixations"], aois)
 
@@ -79,6 +111,8 @@ def extract_features(cfg: dict) -> pd.DataFrame:
 
                 csv_dir = processed_dir / sub / trial_id
                 csv_dir.mkdir(parents=True, exist_ok=True)
+                for event_frame in et.values():
+                    event_frame["eye_origin_timestamp"] = float(eye_data["timestamp"].iloc[0])
                 et["fixations"].to_csv(
                     csv_dir / f"run_{run_num}_fixations.csv", index=False
                 )

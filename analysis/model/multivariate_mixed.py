@@ -1,47 +1,32 @@
 import arviz as az
-import numpy as np
 import pandas as pd
 import pymc as pm
 
+from model.glmm import prepare_model_frame
 
-def prepare_univariate_df(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
-    """Best run per participant/trial, with condition/expertise coded the
-    same way glmm.run_all does (kept in sync with that function)."""
-    condition_map = cfg.get("analysis", {}).get("condition_by_category", {})
-
-    subjects = cfg.get("sub", [])
-    if subjects:
-        df = df[df["participant"].isin(subjects)]
-
-    metric = cfg.get("glmm2", {}).get("best_run_metric", "saved_victims")
-    df = (
-        df.sort_values(metric, ascending=False)
-        .groupby(["participant", "trial"], as_index=False)
-        .first()
-    )
-    df = df.rename(columns={"trial": "category"})
-    df["condition"] = df["category"].map(condition_map).fillna("unknown")
-    df["condition"] = pd.Categorical(df["condition"], categories=["no_llm", "llm"])
-    df["expertise"] = pd.Categorical(df["expertise"], categories=["novice", "expert"])
-    return df
+# Prior name -> reported term name: drives both the priors and the az.summary
+# rows, so the two lists cannot drift apart.
+POPULATION_TERMS = {
+    "alpha": "Intercept",
+    "beta_condition": "condition_llm",
+    "beta_expertise": "expertise_expert",
+    "beta_interaction": "condition_llm:expertise_expert",
+}
+REPORT_COLUMNS = ["outcome", "term", "mean", "sd", "hdi_2.5%", "hdi_97.5%"]
+DEFAULT_SAMPLING = {
+    "draws": 1000,
+    "tune": 1000,
+    "chains": 4,
+    "target_accept": 0.9,
+    "random_seed": 42,
+}
 
 
 def _fixed_effect_rows(idata: az.InferenceData, outcomes: list[str]) -> pd.DataFrame:
-    summary = az.summary(
-        idata,
-        var_names=["alpha", "beta_condition", "beta_expertise", "beta_interaction"],
-        hdi_prob=0.95,
-    )
-
-    term_names = {
-        "alpha": "Intercept",
-        "beta_condition": "condition_llm",
-        "beta_expertise": "expertise_expert",
-        "beta_interaction": "condition_llm:expertise_expert",
-    }
+    summary = az.summary(idata, var_names=list(POPULATION_TERMS), hdi_prob=0.95)
 
     rows = []
-    for var_name, term_name in term_names.items():
+    for var_name, term_name in POPULATION_TERMS.items():
         for idx, outcome in enumerate(outcomes):
             row_name = f"{var_name}[{idx}]"
             if row_name not in summary.index:
@@ -57,7 +42,7 @@ def _fixed_effect_rows(idata: az.InferenceData, outcomes: list[str]) -> pd.DataF
                     "hdi_97.5%": stats["hdi_97.5%"],
                 }
             )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=REPORT_COLUMNS)
 
 
 def fit_multivariate_mixed_model(
@@ -96,12 +81,10 @@ def fit_multivariate_mixed_model(
     y = clean[available].astype(float).to_numpy()
     _, n_outcomes = y.shape
 
-    with pm.Model() as model:
-        alpha = pm.Normal("alpha", mu=0, sigma=2, shape=n_outcomes)
-        beta_condition = pm.Normal("beta_condition", mu=0, sigma=2, shape=n_outcomes)
-        beta_expertise = pm.Normal("beta_expertise", mu=0, sigma=2, shape=n_outcomes)
-        beta_interaction = pm.Normal(
-            "beta_interaction", mu=0, sigma=2, shape=n_outcomes
+    with pm.Model():
+        alpha, beta_condition, beta_expertise, beta_interaction = (
+            pm.Normal(name, mu=0, sigma=2, shape=n_outcomes)
+            for name in POPULATION_TERMS
         )
 
         sigma_participant = pm.HalfNormal(
@@ -125,11 +108,7 @@ def fit_multivariate_mixed_model(
         pm.Normal("y_obs", mu=mu, sigma=sigma, observed=y)
 
         idata = pm.sample(
-            draws=multivariate_cfg.get("draws", 1000),
-            tune=multivariate_cfg.get("tune", 1000),
-            chains=multivariate_cfg.get("chains", 4),
-            target_accept=multivariate_cfg.get("target_accept", 0.9),
-            random_seed=multivariate_cfg.get("random_seed", 42),
+            **{k: multivariate_cfg.get(k, v) for k, v in DEFAULT_SAMPLING.items()},
             progressbar=False,
         )
 
@@ -142,21 +121,16 @@ def run_all(cfg: dict, dataframes: dict) -> pd.DataFrame:
     rows = []
 
     for name, df in dataframes.items():
-        if df is None or df.empty:
+        prepared = prepare_model_frame(df, cfg, outcomes)
+        if prepared.empty:
             continue
 
-        prepared = prepare_univariate_df(df, cfg)
-        prepared = prepared[
-            ["participant", "category", "condition", "expertise"]
-            + [o for o in outcomes if o in prepared.columns]
-        ]
-        idata = fit_multivariate_mixed_model(prepared, outcomes, cfg)
+        modeled = [o for o in outcomes if o in prepared.columns]
+        idata = fit_multivariate_mixed_model(prepared, modeled, cfg)
         if idata is None:
             continue
 
-        summary = _fixed_effect_rows(
-            idata, [o for o in outcomes if o in prepared.columns]
-        )
+        summary = _fixed_effect_rows(idata, modeled)
         if summary.empty:
             continue
 
@@ -164,16 +138,6 @@ def run_all(cfg: dict, dataframes: dict) -> pd.DataFrame:
         rows.append(summary)
 
     if not rows:
-        return pd.DataFrame(
-            columns=[
-                "dataset",
-                "outcome",
-                "term",
-                "mean",
-                "sd",
-                "hdi_2.5%",
-                "hdi_97.5%",
-            ]
-        )
+        return pd.DataFrame(columns=["dataset", *REPORT_COLUMNS])
 
     return pd.concat(rows, ignore_index=True)

@@ -1,3 +1,5 @@
+import itertools
+
 import pandas as pd
 
 DEFAULT_OFFSCREEN_LABEL: str = "offscreen"
@@ -8,8 +10,8 @@ def label_fixations(fix_df: pd.DataFrame, aois: list[dict]) -> pd.DataFrame:
     df = fix_df.copy()
     df["aoi"] = DEFAULT_OFFSCREEN_LABEL
     for aoi in aois:
-        mask = df["x"].between(aoi["x_min"], aoi["x_max"]) & df["y"].between(
-            aoi["y_min"], aoi["y_max"]
+        mask = df["x"].between(aoi["x_min"], aoi["x_max"], inclusive="left") & df["y"].between(
+            aoi["y_min"], aoi["y_max"], inclusive="left"
         )
         df.loc[mask, "aoi"] = aoi["name"]
     return df
@@ -44,7 +46,7 @@ def aoi_transition_matrix(fix_aoi_df: pd.DataFrame, aois: list[dict]) -> pd.Data
     matrix = pd.DataFrame(0, index=labels, columns=labels)
     sequence = fix_aoi_df[fix_aoi_df["aoi"] != DEFAULT_OFFSCREEN_LABEL]["aoi"].tolist()
 
-    for src, dst in zip(sequence[:-1], sequence[1:]):
+    for src, dst in itertools.pairwise(sequence):
         if src in matrix.index and dst in matrix.columns:
             matrix.loc[src, dst] += 1
     return matrix
