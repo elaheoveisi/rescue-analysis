@@ -429,25 +429,3 @@ def output_folder(cfg: dict) -> Path:
     name = f"{ar['output_dir']}_{group}" if group else ar["output_dir"]
     return Path(cfg["paths"]["processed"]) / name
 
-
-def run(cfg: dict) -> Path:
-    """Build event windows and features, run all correlations, and write the CSVs.
-
-    Returns:
-        The folder holding windows.csv and correlations.csv.
-    """
-    group = cfg["alt_reward"].get("expertise_filter")
-    if group not in (None, "expert", "novice"):
-        raise ValueError(
-            f"alt_reward.expertise_filter must be null, expert or novice, got {group!r}"
-        )
-    events = build_events(cfg)
-    features = build_features(cfg, events).merge(
-        build_entropy(cfg, events), on=EVENT_KEYS, how="left"
-    )
-    table = events.merge(features, on=EVENT_KEYS, how="left")
-    out_dir = output_folder(cfg)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    table.to_csv(out_dir / "windows.csv", index=False)
-    run_correlations(cfg, table).to_csv(out_dir / "correlations.csv", index=False)
-    return out_dir

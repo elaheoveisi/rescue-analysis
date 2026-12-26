@@ -237,23 +237,3 @@ def condition_tests(blocks: pd.DataFrame) -> pd.DataFrame:
             )
     result = pd.DataFrame(rows)
     return result.assign(q=bh(result["p"]))
-
-
-def run(cfg: dict) -> Path:
-    """Write blocks and every test table as CSVs; return their folder."""
-    features = cfg["struggle_eyes"]["features"]
-    blocks = build_blocks(cfg)
-    unknown = [f for f in features if blocks[f].isna().all()]
-    if unknown:
-        raise ValueError(
-            f"struggle_eyes.features not computed (check names): {unknown}"
-        )
-    out_dir = Path(cfg["paths"]["processed"]) / cfg["struggle_eyes"]["output_dir"]
-    out_dir.mkdir(parents=True, exist_ok=True)
-    blocks.to_csv(out_dir / "blocks.csv", index=False)
-    struggle_tests(blocks, features).to_csv(out_dir / "results.csv", index=False)
-    shares = stage_shares(blocks)
-    shares.to_csv(out_dir / "stage_shares.csv", index=False)
-    stage_tests(shares).to_csv(out_dir / "stage_tests.csv", index=False)
-    condition_tests(blocks).to_csv(out_dir / "condition_tests.csv", index=False)
-    return out_dir

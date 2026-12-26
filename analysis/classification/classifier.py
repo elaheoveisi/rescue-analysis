@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import warnings
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import shap
 from features.game_steps import EVENT_KEYS
 from classification.features import build_events, build_features
+from utils import processed_dir
 from scipy.stats import spearmanr
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
@@ -371,7 +371,7 @@ def run_models(
     without recomputing eye features via build_features_dataset() first."""
     if features_df is None:
         features_out = (
-            Path(cfg["paths"]["processed"])
+            processed_dir(cfg, "info_request")
             / cfg["info_request"].get("features_file", "info_request_features.csv")
         )
         features_df = pd.read_csv(features_out)

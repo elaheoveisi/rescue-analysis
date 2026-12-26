@@ -25,12 +25,7 @@ from classification.features import build_features_core
 from features.event_windows import load_run, run_events, window_slice
 from features.gaze_entropy import general_entropy_features
 from model.alt_only_reward import run_actions
-from model.struggle_predict import (
-    block_window,
-    make_model,
-    person_normalize,
-    random_forest,
-)
+from model.struggle_predict import block_window
 
 KEYS = ["subject", "trial", "run", "step"]
 TIMER = "moves_since_help"
@@ -124,48 +119,3 @@ def loso_scores(
         "balanced_accuracy": balanced_accuracy_score(y, prob >= threshold),
         "median_auc_per_person": float(np.median(per_person)),
     }
-
-
-def run(cfg: dict) -> Path:
-    """Write the checks, model scores and logistic coefficients; return their folder."""
-    sp = cfg["slip_predict"]
-    checks = add_eye_features(cfg, build_checks(cfg))
-    missing = [f for f in sp["features"] if f not in checks.columns]
-    if missing:
-        raise ValueError(f"slip_predict.features not computed: {missing}")
-
-    eyes = checks[sp["features"]].astype(float)
-    if sp["person_normalize"]:
-        eyes = person_normalize(eyes, checks["subject"])
-    timer = checks[[TIMER]].astype(float)
-    feature_sets = {
-        "timer": timer,
-        "eyes": eyes,
-        "timer + eyes": pd.concat([timer, eyes], axis=1),
-    }
-    models = {
-        "logistic": lambda: make_model(sp["c"]),
-        "random_forest": lambda: random_forest(sp["random_forest"]),
-    }
-    y = checks["slip"].to_numpy()
-    scores = pd.DataFrame(
-        [
-            {"features": f, "model": m}
-            | loso_scores(x, y, checks["subject"], new_model, sp["threshold"])
-            for f, x in feature_sets.items()
-            for m, new_model in models.items()
-        ]
-    ).assign(n_checks=len(y), slip_rate=y.mean())
-
-    x = feature_sets["timer + eyes"]
-    logistic = make_model(sp["c"]).fit(x, y)
-    coefficients = pd.DataFrame(
-        {"feature": x.columns, "coefficient": logistic[-1].coef_[0]}
-    ).sort_values("coefficient", key=abs, ascending=False)
-
-    out_dir = Path(cfg["paths"]["processed"]) / sp["output_dir"]
-    out_dir.mkdir(parents=True, exist_ok=True)
-    checks.to_csv(out_dir / "checks.csv", index=False)
-    scores.to_csv(out_dir / "scores.csv", index=False)
-    coefficients.to_csv(out_dir / "coefficients.csv", index=False)
-    return out_dir

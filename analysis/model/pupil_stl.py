@@ -17,6 +17,8 @@ Pipeline per run (data.h5 eye_tracking):
 from itertools import combinations
 from pathlib import Path
 
+from utils import processed_dir
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -603,7 +605,7 @@ def alt_discrimination(locked: pd.DataFrame) -> pd.DataFrame:
 
 
 def run(cfg: dict) -> pd.DataFrame:
-    processed = ROOT / cfg["paths"]["processed"]
+    processed = ROOT / processed_dir(cfg, "pupil_stl")
     windows = build_windows(cfg)
     df = build_traces(cfg, windows)
     df.to_csv(processed / "pupil_stl_traces.csv", index=False)

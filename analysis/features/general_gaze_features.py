@@ -8,6 +8,7 @@ import pandas as pd
 from features.eye_tracking_features import kinematics
 from features.game_steps import EVENT_KEYS
 from features.event_windows import event_windows, key_row, llm_runs, run_events, time_window
+from utils import processed_dir
 
 
 def build_events(cfg: dict) -> pd.DataFrame:
@@ -65,7 +66,7 @@ def build_features_dataset(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     general_gaze_features block runs that other one, which writes the same two
     files.
     """
-    processed = Path(cfg["paths"]["processed"])
+    processed = processed_dir(cfg, "features")
     req_cfg = cfg["info_request"]
 
     events_df = build_events(cfg)

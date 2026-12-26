@@ -176,15 +176,3 @@ def stage_tests(cells: pd.DataFrame, features: list[str]) -> pd.DataFrame:
         p = tests.loc[idx, "p"].dropna()
         tests.loc[p.index, "q"] = multipletests(p, method="fdr_bh")[1]
     return tests
-
-
-def run(cfg: dict) -> Path:
-    """Build stage cells, run the tests, write cells.csv and tests.csv; return the folder."""
-    sa = cfg["stage_anova"]
-    data = add_eye_features(cfg, stage_segments(cfg))
-    cells = stage_cells(data, sa["features"], sa["no_llm_trial"])
-    out_dir = Path(cfg["paths"]["processed"]) / sa["output_dir"]
-    out_dir.mkdir(parents=True, exist_ok=True)
-    cells.to_csv(out_dir / "cells.csv", index=False)
-    stage_tests(cells, sa["features"]).to_csv(out_dir / "tests.csv", index=False)
-    return out_dir

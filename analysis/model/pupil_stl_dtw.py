@@ -11,6 +11,8 @@ Two variants: "raw" (level and shape) and "shape" (each run z-scored first).
 from itertools import combinations
 from pathlib import Path
 
+from utils import processed_dir
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -127,7 +129,7 @@ def plot(mats: dict, stats: pd.DataFrame, out: Path) -> None:
 
 
 def run(cfg: dict) -> pd.DataFrame:
-    processed = ROOT / cfg["paths"]["processed"]
+    processed = ROOT / processed_dir(cfg, "pupil_stl")
     traces = pd.read_csv(processed / "pupil_stl_traces.csv")
     stats, mats = analyze(traces, cfg)
     stats.to_csv(processed / "pupil_stl_dtw.csv", index=False)

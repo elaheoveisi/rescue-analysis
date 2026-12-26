@@ -84,8 +84,8 @@ def run(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Build the per-participant SGE/GTE table and the paired power summary.
 
     Returns both tables; the caller writes them to
-    cfg["paths"]["processed"]/entropy_features_by_condition.csv and
-    power_analysis_summary.csv.
+    cfg["paths"]["processed"]/stats/entropy_features_by_condition.csv and
+    stats/power_analysis_summary.csv.
     """
     subjects, _ = load_participants(cfg)
     print(f"Participants from config: {len(subjects)}")

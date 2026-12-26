@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -17,6 +16,7 @@ from classification.features import (
     build_features_core,
 )
 from features.game_steps import EVENT_KEYS
+from utils import processed_dir
 
 # Modes for run(): within-group LOSO, or train on one group and test on the other.
 WITHIN_MODES = {"all": None, "expert": "expert", "novice": "novice"}
@@ -170,7 +170,7 @@ def build_interval(cfg: dict, suffix: str, events_fn, features_fn) -> pd.DataFra
     )
     for name, df in (("events", events_df), ("features", features_df)):
         df.to_csv(
-            Path(cfg["paths"]["processed"]) / f"info_request_{name}_{suffix}.csv",
+            processed_dir(cfg, "info_request") / f"info_request_{name}_{suffix}.csv",
             index=False,
         )
     return features_df
@@ -272,7 +272,7 @@ def run_cross_interval(
     stepwin features for this interval (run mode "all" first), split by `expertise:`."""
     hva_cfg, name = cfg["info_request"], stepwin_name(cfg)
     src = (
-        Path(cfg["paths"]["processed"])
+        processed_dir(cfg, "info_request")
         / f"info_request_features_{name}_auto{interval}.csv"
     )
     if not src.exists():
@@ -304,7 +304,7 @@ def run(cfg: dict, modes=("all",)):
     """modes: any of "all", "expert", "novice" (LOSO within that group) and
     "expert_to_novice", "novice_to_expert" (train on one group, test on the other).
     Returns the (suffix, tables) pairs the caller writes as
-    info_request_{name}_{suffix}.csv -- one per interval, plus one
+    info_request/info_request_{name}_{suffix}.csv -- one per interval, plus one
     *_all_intervals entry per mode, e.g. suffix "stepwin_expert_auto20"."""
     hva_cfg = cfg["info_request"]
     intervals = hva_cfg.get("stepwin_auto_intervals", [hva_cfg["auto_interval_steps"]])
